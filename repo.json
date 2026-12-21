@@ -1,0 +1,11 @@
+{
+  "name": "GalxPlay Official Providers",
+  "version": "1.0.0",
+  "providers": [
+    {
+      "id": "pvrplay",
+      "name": "PvrPlay",
+      "url": "providers/pvrplay.js"
+    }
+  ]
+}
