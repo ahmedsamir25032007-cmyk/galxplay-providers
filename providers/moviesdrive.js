@@ -253,7 +253,7 @@ function parseMdriveLinksFromDetail(detailHtml, baseUrl) {
     if (!href || seen[href]) continue;
 
     const lowLabel = label.toLowerCase();
-    if (lowLabel.indexOf("zip") !== -1 || lowLabel.indexOf("pack") !== -1) continue;
+    if (lowLabel.indexOf("zip") !== -1 || lowLabel.indexOf("pack") !== -1 || lowLabel.indexOf("batch") !== -1 || lowLabel.indexOf("rar") !== -1) continue;
 
     // Look back slightly in HTML if anchor label lacks quality text
     let ctxLabel = label;
@@ -362,12 +362,44 @@ function isPlayableDirectCandidate(url, label) {
   const lowLbl = String(label || "").toLowerCase();
   if (!lowUrl || lowUrl.indexOf("http") !== 0) return false;
 
+  let decodedUrl = lowUrl;
+  try {
+    decodedUrl = decodeURIComponent(rawUrl).toLowerCase();
+  } catch (e) {}
+
   const hostOnly = getOrigin(rawUrl).toLowerCase();
   const pathOnly = lowUrl.split("?")[0];
 
-  if (/\.(png|jpg|jpeg|webp|gif|css|js|ico)$/.test(pathOnly)) return false;
+  if (/\.(png|jpg|jpeg|webp|gif|css|js|ico|zip|rar|7z|tar|gz|apk|exe|html?|php)$/.test(pathOnly)) {
+    return false;
+  }
+  if (/\.(zip|rar|7z|tar|apk)(?:["'&\s?#;]|$)/.test(decodedUrl)) {
+    return false;
+  }
+
+  const blockedLabels = [
+    "tbox",
+    "buzz",
+    "pixel",
+    "zip",
+    "rar",
+    "batch",
+    "torrent",
+    "magnet",
+    "watch online",
+    "tutorial",
+    "telegram",
+    "login",
+    "vpn",
+    "idm",
+    "ida"
+  ];
+  for (let i = 0; i < blockedLabels.length; i++) {
+    if (lowLbl.indexOf(blockedLabels[i]) !== -1) return false;
+  }
 
   const blockedHosts = [
+    "cloudserver-",
     "fuckingfast.",
     "pixeldrain.",
     "t.me",
@@ -389,24 +421,14 @@ function isPlayableDirectCandidate(url, label) {
     if (hostOnly.indexOf(blockedHosts[i]) !== -1) return false;
   }
 
-  const goodHints = [
-    "r2.cloudflarestorage.com",
-    "workers.dev",
-    "hubcdn",
-    "gpdl",
-    "fsl",
-    "10gbps",
-    "fast",
-    "direct",
-    "cdn",
-    ".mkv",
-    ".mp4",
-    ".m3u8"
-  ];
-  for (let i = 0; i < goodHints.length; i++) {
-    if (hostOnly.indexOf(goodHints[i]) !== -1 || pathOnly.indexOf(goodHints[i]) !== -1 || lowLbl.indexOf(goodHints[i]) !== -1) {
-      return true;
-    }
+  if (hostOnly.indexOf("r2.cloudflarestorage.com") !== -1 || hostOnly.indexOf(".r2.dev") !== -1) {
+    return true;
+  }
+  if (/\bfsl/i.test(lowLbl)) {
+    return true;
+  }
+  if (/\.(mkv|mp4|m3u8|webm)(\?|$)/.test(lowUrl)) {
+    return true;
   }
   return false;
 }
@@ -417,6 +439,11 @@ async function resolveHubCloud(hcUrl, referer, qualityLabel) {
 
   const html1 = step1.body;
   const final1 = step1.url || hcUrl;
+
+  const hcHeaders = html1.match(/<(?:title|h[1-5])[^>]*>[\s\S]*?<\/(?:title|h[1-5])>/gi);
+  if (hcHeaders && /\.(zip|rar|7z)(\b|$)/i.test(stripTags(hcHeaders.slice(0, 4).join(" ")))) {
+    return [];
+  }
 
   let step2Url = "";
   const directPhp = html1.match(/https?:\/\/[^\s"'<>\\]+(?:hubcloud\.php|gamerxyt\.com|carnewz\.site|cryptoinsights\.site)[^\s"'<>\\]*/i);
@@ -496,7 +523,7 @@ const provider = {
   meta: {
     id: "moviesdrive",
     name: "MoviesDrive",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL
   },
 
