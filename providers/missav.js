@@ -6,18 +6,55 @@ const MIRROR_BASES = [
 const DEFAULT_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
 const CATEGORY_PATHS = {
+  "most-viewed": "/en/release?sort=views",
+  popular: "/en/release?sort=views",
+  saved: "/en/release?sort=saved",
   new: "/en/new",
   latest: "/en/new",
   movies: "/en/new",
+  release: "/en/release",
   trending: "/en/today-hot",
   hot: "/en/today-hot",
   "today-hot": "/en/today-hot",
+  "weekly-hot": "/en/weekly-hot",
   weekly: "/en/weekly-hot",
+  "monthly-hot": "/en/monthly-hot",
   monthly: "/en/monthly-hot",
   "english-subtitle": "/en/english-subtitle",
+  "english-sub-most-viewed": "/en/english-subtitle?sort=views",
   sub: "/en/english-subtitle",
   uncensored: "/en/uncensored-leak",
-  "uncensored-leak": "/en/uncensored-leak"
+  "uncensored-leak": "/en/uncensored-leak",
+  "uncensored-most-viewed": "/en/uncensored-leak?sort=views",
+  "uncensored-monthly": "/en/uncensored-leak?sort=monthly_views",
+  fc2: "/en/fc2",
+  "fc2-most-viewed": "/en/fc2?sort=views"
+};
+
+const SEARCH_SHORTCUTS = {
+  "most viewed": "most-viewed",
+  "most views": "most-viewed",
+  "top viewed": "most-viewed",
+  "most saved": "saved",
+  "today hot": "today-hot",
+  "weekly hot": "weekly-hot",
+  "monthly hot": "monthly-hot",
+  "new releases": "new",
+  "new release": "new",
+  "uncensored": "uncensored",
+  "uncensored leak": "uncensored",
+  "uncensored most viewed": "uncensored-most-viewed",
+  "uncensored most views": "uncensored-most-viewed",
+  "uncensored top": "uncensored-most-viewed",
+  "uncensored monthly": "uncensored-monthly",
+  "english sub": "english-subtitle",
+  "english subtitle": "english-subtitle",
+  "english subtitles": "english-subtitle",
+  "english sub most viewed": "english-sub-most-viewed",
+  "english sub most views": "english-sub-most-viewed",
+  "english subtitle most viewed": "english-sub-most-viewed",
+  "fc2": "fc2",
+  "fc2 most viewed": "fc2-most-viewed"
 };
 
 const NON_VIDEO_SLUGS = {
@@ -40,6 +77,7 @@ const NON_VIDEO_SLUGS = {
   contact: true,
   login: true,
   register: true,
+  vip: true,
   siro: true,
   luxu: true,
   gana: true,
@@ -47,14 +85,26 @@ const NON_VIDEO_SLUGS = {
   scute: true,
   ara: true,
   fc2: true,
+  heyzo: true,
+  tokyohot: true,
+  "1pondo": true,
+  caribbeancom: true,
+  caribbeancompr: true,
+  "10musume": true,
+  pacopacomama: true,
+  gachinco: true,
+  xxxav: true,
+  marriedslash: true,
+  naughty4610: true,
+  naughty0930: true,
   madou: true,
+  twav: true,
+  furuke: true,
+  klive: true,
+  clive: true,
   "chinese-subtitle": true,
-  "vr": true
+  vr: true
 };
-
-function stripTrailingSlash(url) {
-  return String(url || "").trim().replace(/\/+$/, "");
-}
 
 function getOrigin(url) {
   const m = String(url || "").trim().match(/^(https?:\/\/[^\/?#]+)/i);
@@ -105,6 +155,22 @@ function toPathWithQuery(urlOrPath) {
   return str.charAt(0) === "/" ? str : ("/" + str);
 }
 
+function appendQueryParam(path, key, value) {
+  const sep = String(path).indexOf("?") !== -1 ? "&" : "?";
+  return path + sep + encodeURIComponent(key) + "=" + encodeURIComponent(String(value));
+}
+
+function toTitleCaseName(q) {
+  return String(q || "")
+    .trim()
+    .split(/\s+/)
+    .map(function (w) {
+      return w ? (w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()) : "";
+    })
+    .filter(Boolean)
+    .join(" ");
+}
+
 async function fetchHttpRaw(url, referer, extraHeaders) {
   const headers = {
     "User-Agent": DEFAULT_UA,
@@ -131,7 +197,6 @@ async function fetchPageWithMirror(pathOrUrl, referer) {
   const relPath = toPathWithQuery(pathOrUrl);
   const candidates = getCandidateBases();
 
-  // If caller passed an explicit full URL on a known mirror, try its origin first
   if (/^https?:\/\//i.test(String(pathOrUrl || ""))) {
     const passedOrigin = getOrigin(pathOrUrl);
     if (passedOrigin && candidates.indexOf(passedOrigin) === -1 && passedOrigin.indexOf("missav.ws") === -1) {
@@ -195,7 +260,6 @@ function normalizeVideoSlug(url) {
 function isLikelyVideoSlug(slug) {
   if (!slug || NON_VIDEO_SLUGS[slug]) return false;
   if (slug.indexOf("/") !== -1) return false;
-  // Standard JAV codes contain a hyphen or digits (e.g. dldss-588, ipx-997-uncensored-leak, fc2-ppv-123456)
   return /[a-z0-9]+-[a-z0-9]+/i.test(slug) && /\d/.test(slug);
 }
 
@@ -207,7 +271,7 @@ function formatCodeFromSlug(slug) {
   return cleaned.toUpperCase();
 }
 
-function extractCardsFromHtml(html, baseUrl) {
+function extractCardsFromHtml(html, baseUrl, extraCastName) {
   const items = [];
   const seen = {};
   const src = String(html || "");
@@ -217,7 +281,6 @@ function extractCardsFromHtml(html, baseUrl) {
   for (let i = 1; i < chunks.length; i++) {
     const block = chunks[i].slice(0, 3200);
 
-    // Find first valid video link inside the card block
     const hrefRegex = /<a[^>]+href=["']([^"']+)["'][^>]*>/gi;
     let videoUrl = "";
     let slug = "";
@@ -236,7 +299,6 @@ function extractCardsFromHtml(html, baseUrl) {
     if (!slug || !videoUrl || seen[slug]) continue;
     seen[slug] = true;
 
-    // Poster image (prefer data-src over base64 placeholder src)
     let posterUrl = "";
     let imgAlt = "";
     const imgMatch = block.match(/<img\b[^>]*>/i);
@@ -258,10 +320,8 @@ function extractCardsFromHtml(html, baseUrl) {
       posterUrl = host.resolveUrl(baseUrl + "/", posterUrl);
     }
 
-    // Upgrade thumbnail cover-t.jpg to crisp cover-n.jpg for backdrop
     const backdropUrl = posterUrl ? posterUrl.replace(/\/cover-t\.jpg/i, "/cover-n.jpg") : "";
 
-    // Card title from secondary link or img alt
     let rawTitle = "";
     const titleLinkM = block.match(/<a[^>]+class=["'][^"']*text-secondary[^"']*["'][^>]*>([\s\S]*?)<\/a>/i);
     if (titleLinkM && titleLinkM[1]) {
@@ -277,7 +337,6 @@ function extractCardsFromHtml(html, baseUrl) {
       title = code + " — " + title;
     }
 
-    // Duration badge (e.g. 1:58:20)
     let duration = "";
     const durM = block.match(/<span[^>]*bottom-1\s+right-1[^>]*>([\s\S]*?)<\/span>/i);
     if (durM && durM[1]) {
@@ -292,7 +351,7 @@ function extractCardsFromHtml(html, baseUrl) {
     if (/uncensored/i.test(slug)) langs.push("Uncensored");
     if (!langs.length) langs.push("Japanese");
 
-    items.push({
+    const item = {
       id: slug,
       title: title,
       url: videoUrl,
@@ -305,10 +364,29 @@ function extractCardsFromHtml(html, baseUrl) {
       genres: [],
       rating: "",
       synopsis: ""
-    });
+    };
+    if (extraCastName) {
+      item.cast = [extraCastName];
+    }
+    items.push(item);
   }
 
   return items;
+}
+
+function mergeUniqueItems(lists) {
+  const merged = [];
+  const seen = {};
+  for (let i = 0; i < lists.length; i++) {
+    const arr = lists[i] || [];
+    for (let j = 0; j < arr.length; j++) {
+      const it = arr[j];
+      if (!it || !it.id || seen[it.id]) continue;
+      seen[it.id] = true;
+      merged.push(it);
+    }
+  }
+  return merged;
 }
 
 function unpackPackerBlock(scriptText) {
@@ -407,7 +485,7 @@ const provider = {
   meta: {
     id: "missav",
     name: "MissAV",
-    version: "1.0.0",
+    version: "1.1.0",
     baseUrl: DEFAULT_BASE_URL
   },
 
@@ -425,28 +503,35 @@ const provider = {
       };
     }
 
-    const sectionSpecs = [
+    const batch1 = [
+      { title: "Most Viewed (All Time)", categoryId: "most-viewed", path: "/en/release?sort=views" },
+      { title: "Today Hot", categoryId: "today-hot", path: "/en/today-hot" },
+      { title: "Weekly Hot", categoryId: "weekly-hot", path: "/en/weekly-hot" },
+      { title: "Monthly Hot", categoryId: "monthly-hot", path: "/en/monthly-hot" }
+    ];
+    const batch2 = [
+      { title: "Uncensored · Most Viewed", categoryId: "uncensored-most-viewed", path: "/en/uncensored-leak?sort=views" },
+      { title: "Uncensored Leak", categoryId: "uncensored", path: "/en/uncensored-leak" },
+      { title: "English Sub · Most Viewed", categoryId: "english-sub-most-viewed", path: "/en/english-subtitle?sort=views" },
       { title: "New Releases", categoryId: "new", path: "/en/new" },
-      { title: "Today Hot", categoryId: "trending", path: "/en/today-hot" },
-      { title: "English Subtitles", categoryId: "english-subtitle", path: "/en/english-subtitle" },
-      { title: "Uncensored Leak", categoryId: "uncensored", path: "/en/uncensored-leak" }
+      { title: "FC2", categoryId: "fc2", path: "/en/fc2" }
     ];
 
-    const responses = await Promise.all(
-      sectionSpecs.map(function (spec) {
-        return fetchPageWithMirror(spec.path, "/en");
-      })
-    );
+    const res1 = await Promise.all(batch1.map(function (s) { return fetchPageWithMirror(s.path, "/en"); }));
+    const res2 = await Promise.all(batch2.map(function (s) { return fetchPageWithMirror(s.path, "/en"); }));
 
+    const allSpecs = batch1.concat(batch2);
+    const allRes = res1.concat(res2);
     const sections = [];
-    for (let i = 0; i < sectionSpecs.length; i++) {
-      const r = responses[i];
+
+    for (let i = 0; i < allSpecs.length; i++) {
+      const r = allRes[i];
       if (!r || !r.ok) continue;
       const items = extractCardsFromHtml(r.html, r.baseUrl);
       if (items.length) {
         sections.push({
-          title: sectionSpecs[i].title,
-          categoryId: sectionSpecs[i].categoryId,
+          title: allSpecs[i].title,
+          categoryId: allSpecs[i].categoryId,
           items: items.slice(0, 18)
         });
       }
@@ -481,23 +566,79 @@ const provider = {
       return await provider.search(categoryId, p);
     }
 
-    const path = p > 1 ? (basePath + "?page=" + p) : basePath;
+    const path = p > 1 ? appendQueryParam(basePath, "page", p) : basePath;
     const res = await fetchPageWithMirror(path, basePath);
     if (!res.ok) return { items: [] };
     return { items: extractCardsFromHtml(res.html, res.baseUrl) };
   },
 
   async search(query, page) {
-    const q = String(query || "")
+    let q = String(query || "")
       .replace(/[\u2018\u2019]/g, "'")
       .replace(/\s+/g, " ")
       .trim();
     if (!q) return { items: [] };
     const p = Math.max(1, Number(page) || 1);
 
-    const encoded = encodeURIComponent(q);
-    const path = "/en/search/" + encoded + (p > 1 ? ("?page=" + p) : "");
-    const res = await fetchPageWithMirror(path, "/en");
+    // 1. Direct category/sort shortcuts (e.g. "most viewed", "uncensored most viewed")
+    const lowerQ = q.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(SEARCH_SHORTCUTS, lowerQ)) {
+      return await provider.getCategory(SEARCH_SHORTCUTS[lowerQ], p);
+    }
+
+    // 2. Check optional "most viewed" / "popular" suffix on a model/keyword query
+    let sortByViews = false;
+    if (/\s+(?:most\s+(?:viewed|views?)|top\s+(?:viewed|views?)|popular)$/i.test(q)) {
+      sortByViews = true;
+      q = q.replace(/\s+(?:most\s+(?:viewed|views?)|top\s+(?:viewed|views?)|popular)$/i, "").trim();
+      if (!q) return await provider.getCategory("most-viewed", p);
+    }
+
+    let searchPath = "/en/search/" + encodeURIComponent(q);
+    if (sortByViews) searchPath = appendQueryParam(searchPath, "sort", "views");
+    if (p > 1) searchPath = appendQueryParam(searchPath, "page", p);
+
+    // 3. If query looks like a model/actress name (letters only, no digits), also query /en/actresses/<Name>
+    const looksLikeModelName = !/\d/.test(q) && /^[a-zA-Z][a-zA-Z\s'-]{2,40}$/.test(q);
+    if (looksLikeModelName) {
+      const modelName = toTitleCaseName(q);
+      let actressPath = "/en/actresses/" + encodeURIComponent(modelName);
+      actressPath = appendQueryParam(actressPath, "sort", "views");
+      if (p > 1) actressPath = appendQueryParam(actressPath, "page", p);
+
+      const pair = await Promise.all([
+        fetchPageWithMirror(actressPath, "/en/actresses"),
+        fetchPageWithMirror(searchPath, "/en")
+      ]);
+      const actressRes = pair[0];
+      const searchRes = pair[1];
+
+      const actressItems = (actressRes && actressRes.ok)
+        ? extractCardsFromHtml(actressRes.html, actressRes.baseUrl, modelName)
+        : [];
+      const searchItems = (searchRes && searchRes.ok)
+        ? extractCardsFromHtml(searchRes.html, searchRes.baseUrl, actressItems.length ? modelName : "")
+        : [];
+
+      // If direct actress URL didn't match (e.g. reversed name order), check actress link inside search HTML
+      let discoveredActressItems = [];
+      if (!actressItems.length && searchRes && searchRes.ok && searchRes.html) {
+        const actLinkM = searchRes.html.match(/href=["']((?:https?:\/\/[^"']+)?\/(?:dm\d+\/)?en\/actresses\/([^"'?#\/]+))["']/i);
+        if (actLinkM && actLinkM[1]) {
+          let discPath = toPathWithQuery(actLinkM[1]);
+          discPath = appendQueryParam(discPath, "sort", "views");
+          if (p > 1) discPath = appendQueryParam(discPath, "page", p);
+          const discRes = await fetchPageWithMirror(discPath, "/en/actresses");
+          if (discRes && discRes.ok) {
+            discoveredActressItems = extractCardsFromHtml(discRes.html, discRes.baseUrl, modelName);
+          }
+        }
+      }
+
+      return { items: mergeUniqueItems([actressItems, discoveredActressItems, searchItems]) };
+    }
+
+    const res = await fetchPageWithMirror(searchPath, "/en");
     if (!res.ok) return { items: [] };
     return { items: extractCardsFromHtml(res.html, res.baseUrl) };
   },
@@ -529,7 +670,6 @@ const provider = {
       synopsis = "";
     }
 
-    // Release date & year
     let year = "";
     const dateM = html.match(/Release date:[\s\S]{0,160}?(\d{4}-\d{2}-\d{2})/i);
     if (dateM && dateM[1]) {
@@ -588,7 +728,6 @@ const provider = {
       rawM3u8s.push(clean);
     }
 
-    // 1. Unpack p,a,c,k,e,d script blocks safely (no eval)
     const unpackedBlocks = unpackPackerBlock(html);
     for (let i = 0; i < unpackedBlocks.length; i++) {
       const block = unpackedBlocks[i];
@@ -598,7 +737,6 @@ const provider = {
       }
     }
 
-    // 2. Fallback: direct m3u8 URLs in HTML
     if (!rawM3u8s.length) {
       const directMatches = html.match(/https?:\/\/[^'"\s;\\]+\.m3u8[^'"\s;\\]*/gi) || [];
       for (let i = 0; i < directMatches.length; i++) {
@@ -626,7 +764,6 @@ const provider = {
       });
     }
 
-    // 3. Find master playlist.m3u8 and expand exact resolution variants
     let masterUrl = "";
     for (let i = 0; i < rawM3u8s.length; i++) {
       if (/playlist\.m3u8/i.test(rawM3u8s[i])) {
@@ -649,7 +786,6 @@ const provider = {
       addStream(masterUrl, "Auto", 9500);
     }
 
-    // 4. Include any remaining unpacked direct variant streams
     for (let i = 0; i < rawM3u8s.length; i++) {
       const u = rawM3u8s[i];
       const lbl = inferQualityFromUrl(u);
