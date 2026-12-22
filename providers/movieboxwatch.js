@@ -94,7 +94,42 @@ async function fetchJson(url, referer, extraHeaders) {
   }
 }
 
-async function postJsonIfSupported(url, payload, referer) {
+let cachedGuestToken = "";
+let cachedGuestHost = "";
+
+function extractTokenFromResponse(res) {
+  if (!res || !res.headers || typeof res.headers !== "object") return "";
+  const hdrs = res.headers;
+  const xUserRaw = hdrs["x-user"] || hdrs["X-User"] || "";
+  if (xUserRaw) {
+    try {
+      const parsed = JSON.parse(xUserRaw);
+      if (parsed && parsed.token) return String(parsed.token);
+    } catch (e) {}
+  }
+  const setCookie = hdrs["set-cookie"] || hdrs["Set-Cookie"] || "";
+  if (setCookie) {
+    const m = String(setCookie).match(/(?:^|[;\s])token=([^;\s]+)/);
+    if (m && m[1]) return m[1];
+  }
+  return "";
+}
+
+async function ensureGuestToken(baseUrl, forceRefresh) {
+  const hostKey = getHostName(baseUrl);
+  if (!forceRefresh && cachedGuestToken && cachedGuestHost === hostKey) {
+    return cachedGuestToken;
+  }
+  const res = await fetchHttp(baseUrl + "/wefeed-h5api-bff/country-code", baseUrl + "/");
+  const token = extractTokenFromResponse(res);
+  if (token) {
+    cachedGuestToken = token;
+    cachedGuestHost = hostKey;
+  }
+  return token;
+}
+
+async function postJsonIfSupported(url, payload, referer, extraHeaders) {
   if (typeof host.httpPost !== "function") return null;
   const headers = {
     "User-Agent": DEFAULT_UA,
@@ -102,11 +137,19 @@ async function postJsonIfSupported(url, payload, referer) {
     "Content-Type": "application/json"
   };
   if (referer) headers["Referer"] = referer;
+  if (extraHeaders) {
+    for (const k in extraHeaders) {
+      if (Object.prototype.hasOwnProperty.call(extraHeaders, k)) {
+        headers[k] = extraHeaders[k];
+      }
+    }
+  }
   try {
     const raw = await host.httpPost(url, JSON.stringify(payload), JSON.stringify(headers));
     const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.ok || !parsed.body) return null;
-    return JSON.parse(parsed.body);
+    if (!parsed || !parsed.body) return null;
+    const json = JSON.parse(parsed.body);
+    return { ok: !!parsed.ok, status: parsed.status || 0, json: json };
   } catch (e) {
     return null;
   }
@@ -264,7 +307,7 @@ const provider = {
   meta: {
     id: "movieboxwatch",
     name: "MovieBox",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL
   },
 
@@ -380,26 +423,45 @@ const provider = {
 
   async search(query, page) {
     const baseUrl = getBaseUrl();
-    const q = String(query || "").trim();
+    const q = String(query || "")
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/\s+/g, " ")
+      .trim();
     if (!q) return { items: [] };
     const p = Math.max(1, Number(page) || 1);
 
-    // 1. Native full search (automatically activates once GalxPlay adds host.httpPost)
-    const postRes = await postJsonIfSupported(
-      baseUrl + "/wefeed-h5api-bff/subject/search",
-      { keyword: q, page: p, perPage: 24, subjectType: 0 },
-      baseUrl + "/"
-    );
-    if (postRes && postRes.data) {
-      const rawList = Array.isArray(postRes.data.items)
-        ? postRes.data.items
-        : (Array.isArray(postRes.data.subjectList) ? postRes.data.subjectList : []);
-      const items = [];
-      for (let i = 0; i < rawList.length; i++) {
-        const mapped = mapSubjectItem(rawList[i], baseUrl);
-        if (mapped) items.push(mapped);
+    // 1. Native full search with guest JWT token (GalxPlay v2.1.0+ host.httpPost + response headers)
+    if (typeof host.httpPost === "function") {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const token = await ensureGuestToken(baseUrl, attempt === 1);
+        if (!token) break;
+        const postWrap = await postJsonIfSupported(
+          baseUrl + "/wefeed-h5api-bff/subject/search",
+          { keyword: q, page: p, perPage: 24, subjectType: 0 },
+          baseUrl + "/",
+          {
+            Origin: baseUrl,
+            "X-Client-Info": JSON.stringify({ timezone: "Asia/Kolkata" }),
+            "X-Request-Lang": "en",
+            Authorization: "Bearer " + token,
+            Cookie: "token=" + token
+          }
+        );
+        const postRes = postWrap && postWrap.json ? postWrap.json : null;
+        if (postWrap && postWrap.ok && postRes && postRes.code === 0 && postRes.data) {
+          const rawList = Array.isArray(postRes.data.items)
+            ? postRes.data.items
+            : (Array.isArray(postRes.data.subjectList) ? postRes.data.subjectList : []);
+          const items = [];
+          for (let i = 0; i < rawList.length; i++) {
+            const mapped = mapSubjectItem(rawList[i], baseUrl);
+            if (mapped) items.push(mapped);
+          }
+          return { items: items };
+        }
+        // Retry once with a fresh guest token if server rejected token
+        cachedGuestToken = "";
       }
-      return { items: items };
     }
 
     // 2. GET-only fallback for GalxPlay v2.0.0 (scans home, trending & channel catalogs)
