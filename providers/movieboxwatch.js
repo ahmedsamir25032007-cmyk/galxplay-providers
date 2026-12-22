@@ -194,7 +194,7 @@ function parseLanguages(subj) {
 }
 
 function mapSubjectItem(subj, baseUrl) {
-  if (!subj || subj.isPornographic) return null;
+  if (!subj) return null;
   const detailPath = String(subj.detailPath || "").trim();
   const title = String(subj.title || "").trim();
   if (!detailPath || !title) return null;
@@ -307,7 +307,7 @@ const provider = {
   meta: {
     id: "movieboxwatch",
     name: "MovieBox",
-    version: "1.0.1",
+    version: "1.0.2",
     baseUrl: DEFAULT_BASE_URL
   },
 
@@ -508,6 +508,9 @@ const provider = {
       }
       if (!ok) continue;
       const mapped = mapSubjectItem(subj, baseUrl);
+    if (!mapped) {
+      throw new Error("Could not parse MovieBox details for " + detailPath);
+    }
       if (mapped && !seen[mapped.url]) {
         seen[mapped.url] = true;
         matched.push(mapped);
