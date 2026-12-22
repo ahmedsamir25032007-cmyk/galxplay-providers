@@ -320,7 +320,9 @@ function extractCardsFromHtml(html, baseUrl, extraCastName) {
       posterUrl = host.resolveUrl(baseUrl + "/", posterUrl);
     }
 
-    const backdropUrl = posterUrl ? posterUrl.replace(/\/cover-t\.jpg/i, "/cover-n.jpg") : "";
+    const hdCoverUrl = posterUrl ? posterUrl.replace(/\/cover-t\.jpg/i, "/cover-n.jpg") : "";
+    posterUrl = hdCoverUrl || posterUrl;
+    const backdropUrl = hdCoverUrl || posterUrl;
 
     let rawTitle = "";
     const titleLinkM = block.match(/<a[^>]+class=["'][^"']*text-secondary[^"']*["'][^>]*>([\s\S]*?)<\/a>/i);
@@ -485,7 +487,7 @@ const provider = {
   meta: {
     id: "missav",
     name: "MissAV",
-    version: "1.1.0",
+    version: "1.1.1",
     baseUrl: DEFAULT_BASE_URL
   },
 
