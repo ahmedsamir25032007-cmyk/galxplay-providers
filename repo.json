@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -11,6 +11,11 @@
       "id": "movieboxwatch",
       "name": "MovieBox",
       "url": "providers/movieboxwatch.js"
+    },
+    {
+      "id": "moviesdrive",
+      "name": "MoviesDrive",
+      "url": "providers/moviesdrive.js"
     }
   ]
 }
