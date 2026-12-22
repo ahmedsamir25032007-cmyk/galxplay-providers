@@ -531,6 +531,16 @@ async function resolveHubCloud(hcUrl, referer, qualityLabel, baseRank) {
     return [];
   }
 
+  let finalQualityLabel = qualityLabel;
+  if (!/\b\d+(?:\.\d+)?\s*(?:GB|MB)\b/i.test(finalQualityLabel)) {
+    const cleanHc = stripTags(html1);
+    const sizeMatch = cleanHc.match(/(?:File\s*Size|Size)\s*[:\-]?\s*(\d+(?:\.\d+)?\s*(?:GB|MB))/i)
+      || cleanHc.match(/\b(\d+(?:\.\d+)?\s*(?:GB|MB))\b/i);
+    if (sizeMatch && sizeMatch[1]) {
+      finalQualityLabel = finalQualityLabel + " (" + sizeMatch[1].replace(/\s+/g, " ") + ")";
+    }
+  }
+
   let step2Url = "";
   const directPhp = html1.match(/https?:\/\/[^\s"'<>\\]+(?:hubcloud\.php|gamerxyt\.com|carnewz\.site|cryptoinsights\.site)[^\s"'<>\\]*/i);
   if (directPhp) {
@@ -568,7 +578,7 @@ async function resolveHubCloud(hcUrl, referer, qualityLabel, baseRank) {
     results.push({
       _rank: baseRank + (candUrl.indexOf("r2.cloudflarestorage.com") !== -1 ? 50 : 20),
       url: candUrl,
-      quality: qualityLabel + " · " + serverTag,
+      quality: finalQualityLabel + " · " + serverTag,
       isHls: isHls,
       headers: {
         "User-Agent": DEFAULT_UA,
@@ -615,7 +625,7 @@ const provider = {
   meta: {
     id: "4khdhub",
     name: "4KHDHub",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL
   },
 
