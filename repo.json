@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.3.3",
+  "version": "1.3.4",
   "providers": [
     {
       "id": "pvrplay",
@@ -21,6 +21,11 @@
       "id": "4khdhub",
       "name": "4KHDHub",
       "url": "providers/4khdhub.js"
+    },
+    {
+      "id": "missav",
+      "name": "MissAV",
+      "url": "providers/missav.js"
     }
   ]
 }
