@@ -9,13 +9,18 @@ function getOrigin(url) {
   return m ? m[1] : "";
 }
 
-function resolveUrl(baseUrl, href) {
+function resolveAbsUrl(baseUrl, href) {
   const raw = String(href || "").trim();
   if (!raw) return "";
   if (/^https?:\/\//i.test(raw)) return raw;
-  if (raw.startsWith("//")) return "https:" + raw;
+  if (raw.indexOf("//") === 0) return "https:" + raw;
+  try {
+    if (typeof host !== "undefined" && host && typeof host.resolveUrl === "function") {
+      return host.resolveUrl(stripTrailingSlash(baseUrl) + "/", raw);
+    }
+  } catch (e) {}
   const origin = getOrigin(baseUrl) || stripTrailingSlash(baseUrl);
-  return raw.startsWith("/") ? origin + raw : origin + "/" + raw;
+  return raw.charAt(0) === "/" ? origin + raw : origin + "/" + raw;
 }
 
 function buildQuery(params) {
@@ -27,6 +32,28 @@ function buildQuery(params) {
     parts.push(encodeURIComponent(k) + "=" + encodeURIComponent(String(v)));
   }
   return parts.join("&");
+}
+
+function getQueryParam(url, key) {
+  const str = String(url || "");
+  const qIdx = str.indexOf("?");
+  if (qIdx === -1) return "";
+  const hashIdx = str.indexOf("#", qIdx);
+  const query = hashIdx === -1 ? str.slice(qIdx + 1) : str.slice(qIdx + 1, hashIdx);
+  const parts = query.split("&");
+  for (let i = 0; i < parts.length; i++) {
+    const eq = parts[i].indexOf("=");
+    const k = eq === -1 ? parts[i] : parts[i].slice(0, eq);
+    if (k === key) {
+      const val = eq === -1 ? "" : parts[i].slice(eq + 1);
+      try {
+        return decodeURIComponent(val.replace(/\+/g, " "));
+      } catch (e) {
+        return val;
+      }
+    }
+  }
+  return "";
 }
 
 function toInt(val, fallback) {
@@ -44,51 +71,112 @@ function parseJsonSafe(raw) {
   }
 }
 
-function decodeHtmlText(html) {
-  return String(html || "")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+function decodeHtml(str) {
+  return String(str || "")
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
     .replace(/&#039;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&#8217;/g, "'")
+    .replace(/&#8211;/g, "-")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/&nbsp;/g, " ");
+}
+
+function stripTags(html) {
+  return decodeHtml(
+    String(html || "")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+  ).replace(/\s+/g, " ").trim();
 }
 
 function extractAttr(tag, attrName) {
-  const re = new RegExp(attrName + "\\s*=\\s*([\"'])([\\s\\S]*?)\\1", "i");
+  const re = new RegExp("\\b" + attrName + "\\s*=\\s*([\"'])([\\s\\S]*?)\\1", "i");
   const m = String(tag || "").match(re);
-  return m ? m[2].trim() : "";
+  return m ? decodeHtml(m[2]).trim() : "";
 }
 
-function extractAllTags(html, tagName) {
-  const re = new RegExp("<" + tagName + "\\b[^>]*>[\\s\\S]*?<\\/" + tagName + ">", "gi");
-  return String(html || "").match(re) || [];
-}
-
-function httpGetText(url, headers, timeoutMs) {
-  const hdrs = Object.assign({
-    "User-Agent": DEFAULT_UA,
-    "Accept": "*/*"
-  }, headers || {});
-  const res = http.request({
-    method: "GET",
-    url: url,
-    headers: hdrs,
-    timeoutMs: timeoutMs || 15000
-  });
-  if (!res || res.status < 200 || res.status >= 400) {
-    throw new Error("HTTP " + (res ? res.status : 0) + " for " + url);
+function splitByClassMarker(html, tagName, classToken, maxSlice) {
+  const re = new RegExp("<" + tagName + "\\b[^>]*class=[\"'][^\"']*\\b" + classToken + "\\b[^\"']*[\"'][^>]*>", "gi");
+  const indices = [];
+  let m;
+  const src = String(html || "");
+  while ((m = re.exec(src)) !== null) {
+    indices.push(m.index);
   }
-  return {
-    status: res.status,
-    url: res.url || url,
-    text: String(res.body || "")
-  };
+  const limit = maxSlice || 6000;
+  const chunks = [];
+  for (let i = 0; i < indices.length; i++) {
+    const start = indices[i];
+    const end = i + 1 < indices.length ? Math.min(indices[i + 1], start + limit) : Math.min(src.length, start + limit);
+    chunks.push(src.slice(start, end));
+  }
+  return chunks;
+}
+
+function makeItemId(url) {
+  return String(url || "").replace(/^https?:\/\/[^\/]+/, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "item";
+}
+
+function b64EncodeLatin1(str) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let out = "";
+  for (let i = 0; i < str.length; i += 3) {
+    const b0 = str.charCodeAt(i) & 0xff;
+    const b1 = i + 1 < str.length ? str.charCodeAt(i + 1) & 0xff : NaN;
+    const b2 = i + 2 < str.length ? str.charCodeAt(i + 2) & 0xff : NaN;
+    out += chars[b0 >> 2];
+    out += chars[((b0 & 3) << 4) | (isNaN(b1) ? 0 : (b1 >> 4))];
+    out += isNaN(b1) ? "=" : chars[((b1 & 15) << 2) | (isNaN(b2) ? 0 : (b2 >> 6))];
+    out += isNaN(b2) ? "=" : chars[b2 & 63];
+  }
+  return out;
+}
+
+function b64DecodeBytes(input) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const clean = String(input || "").replace(/-/g, "+").replace(/_/g, "/").replace(/[^A-Za-z0-9+/=]/g, "");
+  const bytes = [];
+  for (let i = 0; i < clean.length; i += 4) {
+    const c0 = chars.indexOf(clean[i]);
+    const c1 = chars.indexOf(clean[i + 1]);
+    const c2 = clean[i + 2] === "=" || i + 2 >= clean.length ? -1 : chars.indexOf(clean[i + 2]);
+    const c3 = clean[i + 3] === "=" || i + 3 >= clean.length ? -1 : chars.indexOf(clean[i + 3]);
+    if (c0 < 0 || c1 < 0) break;
+    bytes.push(((c0 << 2) | (c1 >> 4)) & 0xff);
+    if (c2 >= 0) bytes.push((((c1 & 15) << 4) | (c2 >> 2)) & 0xff);
+    if (c3 >= 0) bytes.push((((c2 & 3) << 6) | c3) & 0xff);
+  }
+  return new Uint8Array(bytes);
+}
+
+function bytesToUtf8(bytes) {
+  let out = "";
+  let i = 0;
+  while (i < bytes.length) {
+    const b0 = bytes[i++];
+    if (b0 < 0x80) {
+      out += String.fromCharCode(b0);
+    } else if ((b0 & 0xe0) === 0xc0 && i < bytes.length) {
+      const b1 = bytes[i++];
+      out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
+    } else if ((b0 & 0xf0) === 0xe0 && i + 1 < bytes.length) {
+      const b1 = bytes[i++];
+      const b2 = bytes[i++];
+      out += String.fromCharCode(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
+    } else if ((b0 & 0xf8) === 0xf0 && i + 2 < bytes.length) {
+      const b1 = bytes[i++];
+      const b2 = bytes[i++];
+      const b3 = bytes[i++];
+      const cp = (((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)) - 0x10000;
+      out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+    }
+  }
+  return out;
 }
 
 function resolveBaseUrlFromMeta(defaultUrl) {
@@ -105,17 +193,75 @@ function resolveBaseUrlFromMeta(defaultUrl) {
   return stripTrailingSlash(defaultUrl);
 }
 
-const ANIMESALT_BASE = "https://animesalt.in";
+async function fetchHttp(url, referer, extraHeaders) {
+  const headers = {
+    "User-Agent": DEFAULT_UA,
+    "Accept": "text/html,application/json,*/*",
+    "Accept-Language": "en-US,en;q=0.9"
+  };
+  if (referer) headers["Referer"] = referer;
+  if (extraHeaders) {
+    for (const k in extraHeaders) {
+      if (Object.prototype.hasOwnProperty.call(extraHeaders, k)) {
+        headers[k] = extraHeaders[k];
+      }
+    }
+  }
+  const raw = await host.httpGet(url, JSON.stringify(headers));
+  const parsed = parseJsonSafe(raw);
+  return parsed || { status: 0, ok: false, url: url, body: "", headers: {} };
+}
 
-function animesaltBaseUrl() {
-  return resolveBaseUrlFromMeta(ANIMESALT_BASE);
+async function postHttp(url, body, referer, extraHeaders) {
+  if (typeof host === "undefined" || !host || typeof host.httpPost !== "function") {
+    return { status: 0, ok: false, url: url, body: "", headers: {} };
+  }
+  const headers = {
+    "User-Agent": DEFAULT_UA,
+    "Accept": "*/*",
+    "Accept-Language": "en-US,en;q=0.9"
+  };
+  if (referer) headers["Referer"] = referer;
+  if (extraHeaders) {
+    for (const k in extraHeaders) {
+      if (Object.prototype.hasOwnProperty.call(extraHeaders, k)) {
+        headers[k] = extraHeaders[k];
+      }
+    }
+  }
+  const raw = await host.httpPost(url, body == null ? "" : String(body), JSON.stringify(headers));
+  const parsed = parseJsonSafe(raw);
+  return parsed || { status: 0, ok: false, url: url, body: "", headers: {} };
+}
+
+const DEFAULT_BASE_URL = "https://animesalt.in";
+const FLIXCLOUD_BASE = "https://flixcloud.cc";
+
+const CATEGORY_PATHS = {
+  trending: "/browse/trending",
+  series: "/browse/tv",
+  movies: "/browse/movies"
+};
+
+function getBaseUrl() {
+  return resolveBaseUrlFromMeta(DEFAULT_BASE_URL);
+}
+
+function unwrapImageUrl(img, baseUrl) {
+  const raw = String(img || "").trim();
+  if (!raw) return "";
+  if (raw.indexOf("/_next/image") !== -1) {
+    const u = getQueryParam(raw, "url");
+    if (u && /^https?:\/\//i.test(u)) return u;
+  }
+  return resolveAbsUrl(baseUrl, raw);
 }
 
 function decodeNextFlight(html) {
   const parts = [];
   const re = /self\.__next_f\.push\(\[1,"([\s\S]*?)"\]\)/g;
   let m;
-  while ((m = re.exec(html))) {
+  while ((m = re.exec(String(html || ""))) !== null) {
     try {
       parts.push(JSON.parse('"' + m[1] + '"'));
     } catch (e) {
@@ -126,12 +272,12 @@ function decodeNextFlight(html) {
 }
 
 function extractJsonArrayAfter(text, openIdx) {
-  if (openIdx < 0 || text[openIdx] !== "[") return null;
+  if (openIdx < 0 || text.charAt(openIdx) !== "[") return null;
   let depth = 0;
   let inStr = false;
   let esc = false;
   for (let i = openIdx; i < text.length; i++) {
-    const ch = text[i];
+    const ch = text.charAt(i);
     if (inStr) {
       if (esc) esc = false;
       else if (ch === "\\") esc = true;
@@ -142,9 +288,7 @@ function extractJsonArrayAfter(text, openIdx) {
     else if (ch === "[") depth++;
     else if (ch === "]") {
       depth--;
-      if (depth === 0) {
-        return parseJsonSafe(text.slice(openIdx, i + 1));
-      }
+      if (depth === 0) return parseJsonSafe(text.slice(openIdx, i + 1));
     }
   }
   return null;
@@ -153,259 +297,595 @@ function extractJsonArrayAfter(text, openIdx) {
 function parseAnimeSaltCards(html, baseUrl) {
   const out = [];
   const seen = {};
-  const anchors = html.match(/<a\b[^>]*href=["'](?:\/(?:series|movies)\/\d+|https?:\/\/[^"']*\/(?:series|movies)\/\d+)[^"']*["'][^>]*>[\s\S]*?<\/a>/gi) || [];
+  const anchors = String(html || "").match(/<a\b[^>]*href=["'](?:\/(?:series|movies)\/\d+|https?:\/\/[^"']*\/(?:series|movies)\/\d+)[^"']*["'][^>]*>[\s\S]*?<\/a>/gi) || [];
+
   for (let i = 0; i < anchors.length; i++) {
     const a = anchors[i];
     const href = extractAttr(a, "href");
-    const link = resolveUrl(baseUrl, href);
+    const link = resolveAbsUrl(baseUrl, href);
     if (!link || seen[link]) continue;
-    const imgTag = (a.match(/<img\b[^>]*>/i) || [""])[0];
-    let img = extractAttr(imgTag, "data-src") || extractAttr(imgTag, "src") || "";
-    if (img.indexOf("/_next/image") !== -1) {
-      const um = img.match(/[?&]url=([^&]+)/);
-      if (um && um[1]) {
-        try { img = decodeURIComponent(um[1]); } catch (e) {}
-      }
+
+    const imgM = a.match(/<img\b[^>]*>/i);
+    if (!imgM) continue;
+    const imgTag = imgM[0];
+    const poster = unwrapImageUrl(extractAttr(imgTag, "data-src") || extractAttr(imgTag, "src"), baseUrl);
+
+    let title = extractAttr(imgTag, "alt");
+    if (!title) {
+      const hM = a.match(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/i);
+      title = stripTags(hM ? hM[1] : a);
     }
-    const poster = resolveUrl(baseUrl, img);
-    const title = decodeHtmlText(extractAttr(imgTag, "alt") || a)
-      .replace(/^Play Now\s*/i, "")
-      .replace(/^Image\s+/i, "")
-      .trim();
+    title = title.replace(/^Play Now\s*/i, "").replace(/^Image\s+/i, "").trim();
     if (!title) continue;
+
+    const isMovie = link.indexOf("/movies/") !== -1 || link.indexOf("/movie/") !== -1;
     seen[link] = true;
     out.push({
-      id: link,
+      id: makeItemId(link),
       title: title,
       url: link,
       posterUrl: poster,
-      type: link.indexOf("/movies/") !== -1 ? "MOVIE" : "SERIES",
-      providerId: "animesalt"
+      backdropUrl: poster,
+      type: isMovie ? "MOVIE" : "SERIES",
+      year: "",
+      quality: "HD",
+      languages: ["Hindi", "Multi-Audio"],
+      genres: [],
+      rating: "",
+      synopsis: ""
     });
   }
   return out;
 }
 
-function extractFlixCloudStreams(fileCode, audioLabel, baseUrl, isDownload) {
-  const out = [];
-  const pageUrl = "https://flixcloud.cc/d/" + fileCode;
-  try {
-    const res = httpGetText(pageUrl, { Referer: baseUrl + "/" }, 10000);
-    const html = res.text;
-    const directMatches = html.match(/https?:\/\/[^\s"'<>\\]+(?:\.mkv|\.mp4|\.m3u8)[^\s"'<>\\]*/gi) || [];
-    const seen = {};
-    for (let i = 0; i < directMatches.length; i++) {
-      const u = directMatches[i].replace(/\\u0026/g, "&");
-      if (seen[u]) continue;
-      seen[u] = true;
-      const isHls = u.indexOf(".m3u8") !== -1;
-      out.push({
-        url: u,
-        quality: "FlixCloud " + (isHls ? "HLS" : "MKV") + (audioLabel ? " · " + audioLabel : ""),
-        isHls: isHls,
-        headers: { Referer: "https://flixcloud.cc/", "User-Agent": DEFAULT_UA },
-        audioLanguages: audioLabel ? [audioLabel] : [],
-        subtitles: []
-      });
+async function resolveZypter(embedUrl, label, langs) {
+  const m = String(embedUrl).match(/\/video\/([a-zA-Z0-9_-]+)/) || String(embedUrl).match(/\/([a-zA-Z0-9_-]+)\/?$/);
+  const dataId = m ? m[1] : "";
+  const origin = getOrigin(embedUrl);
+  if (!dataId || !origin) return [];
+
+  const apiUrl = origin + "/player/index.php?data=" + encodeURIComponent(dataId) + "&do=getVideo";
+  const body = buildQuery({ hash: dataId, r: origin });
+  const res = await postHttp(apiUrl, body, embedUrl, {
+    "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+    "Origin": origin,
+    "X-Requested-With": "XMLHttpRequest"
+  });
+  const json = res && res.ok ? parseJsonSafe(res.body) : null;
+  const streamUrl = json ? (json.securedLink || json.videoSource || "") : "";
+  if (!streamUrl || !/^https?:\/\//i.test(streamUrl)) return [];
+
+  return [{
+    url: streamUrl,
+    quality: "Auto · " + (label || "Multi-Audio HLS"),
+    isHls: streamUrl.indexOf(".m3u8") !== -1 || streamUrl.indexOf(".mp4") === -1,
+    headers: {
+      Referer: origin + "/",
+      Origin: origin,
+      "User-Agent": DEFAULT_UA
+    },
+    audioLanguages: langs && langs.length ? langs : ["Hindi", "Multi-Audio"],
+    subtitles: [],
+    _isDirect: streamUrl.indexOf(".m3u8") === -1
+  }];
+}
+
+async function resolveAbyssUrl(playerUrl, langHint) {
+  const playbackHeaders = {
+    "User-Agent": DEFAULT_UA,
+    "Accept": "*/*",
+    "Referer": "https://playhydrax.com/"
+  };
+  let slugs = [];
+  if (playerUrl.indexOf("player.abyssplayer.com") !== -1) {
+    const slug = stripTrailingSlash(playerUrl).split("/").pop() || "";
+    if (slug) slugs.push({ name: langHint || "Hindi", slug: slug });
+  } else {
+    const pageRes = await fetchHttp(playerUrl, "https://watchanimeworld.one/", { Origin: "https://watchanimeworld.one" });
+    if (pageRes && pageRes.ok && pageRes.body) {
+      const cfgM = pageRes.body.match(/var\s+CONFIG\s*=\s*(\{[\s\S]*?\});/);
+      const cfg = cfgM ? parseJsonSafe(cfgM[1]) : null;
+      if (cfg && cfg.ready) {
+        const langMap = cfg.lang || {};
+        for (const code in cfg.ready) {
+          if (!Object.prototype.hasOwnProperty.call(cfg.ready, code)) continue;
+          const info = langMap[code] || {};
+          slugs.push({ name: info.name || langHint || code, slug: cfg.ready[code] });
+        }
+      }
     }
-  } catch (e) {}
+  }
+  if (!slugs.length) return [];
+
+  const cuidRes = await postHttp(
+    "https://meatusbyway.cfd/cuid/?f=https%3A%2F%2Fwatchanimeworld.one",
+    "{}",
+    "https://watchanimeworld.one/",
+    { "Content-Type": "application/json", Origin: "https://watchanimeworld.one" }
+  );
+  const cuidJson = cuidRes && cuidRes.ok ? parseJsonSafe(cuidRes.body) : null;
+  const cuidCookie = cuidJson && cuidJson.key ? ("a97fa794a0f9=" + cuidJson.key) : "";
+
+  const out = [];
+  await Promise.all(
+    slugs.slice(0, 4).map(async function (item) {
+      try {
+        const pUrl = "https://player.abyssplayer.com/" + item.slug;
+        const hdrs = cuidCookie ? { Cookie: cuidCookie } : {};
+        const pRes = await fetchHttp(pUrl, "https://watchanimeworld.one/", hdrs);
+        if (!pRes || !pRes.ok || !pRes.body) return;
+        const dM = pRes.body.match(/const\s+datas\s*=\s*["']([A-Za-z0-9+/=]+)["']/);
+        if (!dM) return;
+
+        const decRes = await postHttp(
+          "https://enc-dec.app/api/dec-abyss",
+          JSON.stringify({ data: dM[1] }),
+          "https://enc-dec.app/",
+          { "Content-Type": "application/json" }
+        );
+        const decJson = decRes && decRes.ok ? parseJsonSafe(decRes.body) : null;
+        const sources = (decJson && decJson.result && Array.isArray(decJson.result.sources))
+          ? decJson.result.sources
+          : (decJson && Array.isArray(decJson.sources) ? decJson.sources : []);
+
+        for (let si = 0; si < sources.length; si++) {
+          const src = sources[si];
+          if (!src || !src.url || src.status === false) continue;
+          const srcLang = src.language || src.lang || item.name || "Hindi";
+          const q = src.type ? String(src.type) : "HD";
+          out.push({
+            url: src.url,
+            quality: q + " · Abyss (" + srcLang + ")",
+            isHls: src.url.indexOf(".m3u8") !== -1,
+            headers: playbackHeaders,
+            audioLanguages: [srcLang],
+            subtitles: [],
+            _isDirect: src.url.indexOf(".m3u8") === -1
+          });
+        }
+      } catch (e) {}
+    })
+  );
   return out;
+}
+
+async function resolveFlixCloud(fileCode, audioLabel) {
+  const cleanCode = String(fileCode || "").trim();
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(cleanCode)) return [];
+
+  const dataUrl = FLIXCLOUD_BASE + "/d/" + cleanCode + "/__data.json";
+  const dataRes = await fetchHttp(dataUrl, FLIXCLOUD_BASE + "/d/" + cleanCode, { Accept: "application/json" });
+  const payload = dataRes && dataRes.ok ? parseJsonSafe(dataRes.body) : null;
+  if (!payload || !Array.isArray(payload.nodes)) return [];
+
+  let dataNode = null;
+  for (let i = 0; i < payload.nodes.length; i++) {
+    const n = payload.nodes[i];
+    if (n && Array.isArray(n.data) && n.data[0] && typeof n.data[0] === "object" && "video" in n.data[0] && "download" in n.data[0]) {
+      dataNode = n;
+      break;
+    }
+  }
+  if (!dataNode) return [];
+
+  const arr = dataNode.data;
+  const pick = function (ref) { return typeof ref === "number" ? arr[ref] : ref; };
+  const root = arr[0];
+  const video = pick(root.video) || {};
+  const dl = pick(root.download) || {};
+
+  const fileId = String(pick(video.fileId) || "").trim();
+  const resolution = String(pick(video.resolution) || "1080p").trim();
+  const sizeHuman = String(pick(video.sizeHuman) || "").trim();
+  const base = stripTrailingSlash(String(pick(dl.base) || ""));
+  const token = String(pick(dl.token) || "").trim();
+  if (!fileId || !base || !token) return [];
+
+  const encToken = encodeURIComponent(token);
+  const progUrl = base + "/download/" + fileId + "/progress?token=" + encToken;
+  const dlUrl = base + "/download/" + fileId + "?token=" + encToken;
+
+  const progRes = await fetchHttp(progUrl, FLIXCLOUD_BASE + "/", {
+    Accept: "text/event-stream",
+    Origin: FLIXCLOUD_BASE
+  });
+  if (!progRes || !progRes.ok || String(progRes.body || "").indexOf('"ready"') === -1) {
+    return [];
+  }
+
+  // Use Range: bytes=0-0 so OkHttp follows the redirect to final CDN MKV without pulling the whole file body
+  const headProbe = await fetchHttp(dlUrl, FLIXCLOUD_BASE + "/", {
+    Origin: FLIXCLOUD_BASE,
+    Range: "bytes=0-0"
+  });
+  const finalMkv = headProbe && headProbe.url && headProbe.url !== dlUrl && headProbe.url.indexOf(base + "/download/") !== 0
+    ? headProbe.url
+    : (headProbe && (headProbe.status === 200 || headProbe.status === 206) ? (headProbe.url || dlUrl) : "");
+
+  if (!finalMkv) return [];
+
+  const qMatch = resolution.match(/(2160|1080|720|480|360)/);
+  const resTag = qMatch ? (qMatch[1] + "p") : "1080p";
+  const qualityParts = [resTag];
+  if (sizeHuman) qualityParts.push(sizeHuman);
+  qualityParts.push("FlixCloud MKV");
+
+  return [{
+    url: finalMkv,
+    quality: qualityParts.join(" · "),
+    isHls: false,
+    headers: { "User-Agent": DEFAULT_UA },
+    audioLanguages: audioLabel ? [audioLabel] : ["Dual Audio"],
+    subtitles: [],
+    _isDirect: true
+  }];
 }
 
 const provider = {
   meta: {
     id: "animesalt",
     name: "AnimeSalt",
-    version: "1.0.0",
-    baseUrl: ANIMESALT_BASE
+    version: "1.0.1",
+    baseUrl: DEFAULT_BASE_URL
   },
 
-  getCatalog: function () {
-    return [
-      { id: "trending", title: "Trending", path: "/browse/trending" },
-      { id: "series", title: "Anime Series", path: "/browse/tv" },
-      { id: "movies", title: "Anime Movies", path: "/browse/movies" }
+  async getHome(page) {
+    const baseUrl = getBaseUrl();
+    const p = Math.max(1, Number(page) || 1);
+    if (p > 1) return { sections: [] };
+
+    const targets = [
+      { title: "Trending Hindi & Multi-Audio", categoryId: "trending", path: "/browse/trending" },
+      { title: "Anime Series", categoryId: "series", path: "/browse/tv" },
+      { title: "Anime Movies", categoryId: "movies", path: "/browse/movies" }
     ];
-  },
 
-  getHome: function (params) {
-    const base = animesaltBaseUrl();
-    if (toInt(params && params.page, 1) > 1) return { items: [] };
-    const path = (params && params.path) || "/browse/trending";
-    const res = httpGetText(resolveUrl(base, path), { Referer: base + "/" });
-    return { items: parseAnimeSaltCards(res.text, base) };
-  },
+    const responses = await Promise.all(
+      targets.map(function (t) {
+        return fetchHttp(baseUrl + t.path, baseUrl + "/");
+      })
+    );
 
-  search: function (params) {
-    const base = animesaltBaseUrl();
-    const q = String((params && params.query) || "").trim();
-    if (!q || toInt(params && params.page, 1) > 1) return { items: [] };
-    try {
-      const apiRes = httpGetText(base + "/api/typeahead?q=" + encodeURIComponent(q), { Referer: base + "/" }, 10000);
-      const data = parseJsonSafe(apiRes.text);
-      const list = data && Array.isArray(data.results) ? data.results : [];
-      if (list.length > 0) {
-        return {
-          items: list.map(function (it) {
-            const seg = String(it.format || "").toUpperCase() === "MOVIE" ? "movies" : "series";
-            const link = base + "/" + seg + "/" + it.anilistId;
-            return {
-              id: link,
-              title: String(it.title || "").trim(),
-              url: link,
-              posterUrl: resolveUrl(base, it.image || ""),
-              type: seg === "movies" ? "MOVIE" : "SERIES",
-              providerId: "animesalt"
-            };
-          }).filter(function (x) { return x.title; })
-        };
-      }
-    } catch (e) {}
-    const res = httpGetText(base + "/search?q=" + encodeURIComponent(q), { Referer: base + "/" });
-    return { items: parseAnimeSaltCards(res.text, base) };
-  },
-
-  getDetails: function (params) {
-    const base = animesaltBaseUrl();
-    const pageUrl = resolveUrl(base, (params && params.url) || (params && params.id) || "");
-    const res = httpGetText(pageUrl, { Referer: base + "/" });
-    const html = res.text;
-    const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-    const title = decodeHtmlText(h1M ? h1M[1] : "AnimeSalt") || "AnimeSalt";
-    const ogImgM = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
-    const posterUrl = resolveUrl(base, ogImgM ? ogImgM[1] : "");
-    const isMovie = pageUrl.indexOf("/movies/") !== -1 || pageUrl.indexOf("/movie/") !== -1;
-
-    const idMatch = pageUrl.match(/\/(?:series|movies)\/(\d+)/i);
-    const animeId = idMatch ? idMatch[1] : "";
-    const episodes = [];
-    const seenEp = {};
-
-    if (animeId) {
-      const flight = decodeNextFlight(html);
-      const token = '"animeId":' + animeId;
-      const from = flight.indexOf(token);
-      const epKey = '"episodes":[';
-      const epIdx = flight.indexOf(epKey, from >= 0 ? from : 0);
-      if (epIdx >= 0) {
-        const rawEps = extractJsonArrayAfter(flight, epIdx + epKey.length - 1);
-        if (Array.isArray(rawEps)) {
-          for (let i = 0; i < rawEps.length; i++) {
-            const ep = rawEps[i];
-            const num = toInt(ep && ep.number, 0);
-            if (num <= 0 || seenEp[num]) continue;
-            seenEp[num] = true;
-            const epUrl = base + "/episode/" + animeId + "x" + num;
-            episodes.push({
-              id: epUrl,
-              title: ep.title ? ("Episode " + num + " - " + ep.title) : ("Episode " + num),
-              season: toInt(ep.season, 1),
-              number: num,
-              url: epUrl
-            });
-          }
-        }
-      }
-    }
-
-    if (episodes.length === 0) {
-      const epMatches = html.match(/\/episode\/\d+x\d+/gi) || [];
-      for (let i = 0; i < epMatches.length; i++) {
-        const path = epMatches[i];
-        const m = path.match(/(\d+)x(\d+)/);
-        if (!m) continue;
-        const num = toInt(m[2], i + 1);
-        if (seenEp[num]) continue;
-        seenEp[num] = true;
-        const epUrl = base + path;
-        episodes.push({
-          id: epUrl,
-          title: "Episode " + num,
-          season: toInt(m[1], 1),
-          number: num,
-          url: epUrl
+    const sections = [];
+    for (let i = 0; i < targets.length; i++) {
+      const res = responses[i];
+      if (!res || !res.ok || !res.body) continue;
+      const items = parseAnimeSaltCards(res.body, baseUrl);
+      if (items.length) {
+        sections.push({
+          title: targets[i].title,
+          categoryId: targets[i].categoryId,
+          items: items.slice(0, 20)
         });
       }
     }
 
-    if (episodes.length === 0) {
+    if (!sections.length) {
+      throw new Error("Failed to load AnimeSalt home sections");
+    }
+    return { sections: sections };
+  },
+
+  async getCategory(categoryId, page) {
+    const baseUrl = getBaseUrl();
+    if (Math.max(1, Number(page) || 1) > 1) return { items: [] };
+    const key = String(categoryId || "").trim().toLowerCase();
+    const path = CATEGORY_PATHS[key] || "/browse/trending";
+    const res = await fetchHttp(baseUrl + path, baseUrl + "/");
+    return { items: res && res.ok ? parseAnimeSaltCards(res.body, baseUrl) : [] };
+  },
+
+  async search(query, page) {
+    const baseUrl = getBaseUrl();
+    const q = String(query || "").trim();
+    if (!q || Math.max(1, Number(page) || 1) > 1) return { items: [] };
+
+    const apiRes = await fetchHttp(
+      baseUrl + "/api/typeahead?" + buildQuery({ q: q }),
+      baseUrl + "/",
+      { Accept: "application/json, text/plain, */*" }
+    );
+    const json = apiRes && apiRes.ok ? parseJsonSafe(apiRes.body) : null;
+    const results = json && Array.isArray(json.results) ? json.results : [];
+    if (results.length) {
+      const items = [];
+      const seen = {};
+      for (let i = 0; i < results.length; i++) {
+        const it = results[i];
+        if (!it || !it.anilistId || !it.title) continue;
+        const isMovie = String(it.format || "").toUpperCase() === "MOVIE";
+        const link = baseUrl + (isMovie ? "/movies/" : "/series/") + it.anilistId;
+        if (seen[link]) continue;
+        seen[link] = true;
+        const poster = unwrapImageUrl(it.image || "", baseUrl);
+        items.push({
+          id: makeItemId(link),
+          title: String(it.title).trim(),
+          url: link,
+          posterUrl: poster,
+          backdropUrl: poster,
+          type: isMovie ? "MOVIE" : "SERIES",
+          year: "",
+          quality: "HD",
+          languages: ["Hindi", "Multi-Audio"],
+          genres: [],
+          rating: "",
+          synopsis: ""
+        });
+      }
+      if (items.length) return { items: items };
+    }
+
+    const htmlRes = await fetchHttp(baseUrl + "/search?" + buildQuery({ q: q }), baseUrl + "/");
+    return { items: htmlRes && htmlRes.ok ? parseAnimeSaltCards(htmlRes.body, baseUrl) : [] };
+  },
+
+  async getDetails(url) {
+    const baseUrl = getBaseUrl();
+    let pageUrl = resolveAbsUrl(baseUrl, url);
+    const origin = getOrigin(pageUrl) || baseUrl;
+
+    const epToSeries = pageUrl.match(/\/episode\/(\d+)x\d+/i);
+    if (epToSeries && epToSeries[1]) {
+      pageUrl = origin + "/series/" + epToSeries[1];
+    }
+
+    const res = await fetchHttp(pageUrl, origin + "/");
+    if (!res || !res.ok || !res.body) {
+      throw new Error("Failed to load AnimeSalt page (HTTP " + (res ? res.status : 0) + ")");
+    }
+
+    const html = res.body;
+    const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+    const ogTitleM = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
+    const title = stripTags(h1M ? h1M[1] : (ogTitleM ? ogTitleM[1] : "AnimeSalt"))
+      .replace(/^Watch\s+/i, "")
+      .replace(/\s+Free\s+in\s+.*$/i, "")
+      .replace(/\s*[-–|]\s*AnimeSalt\s*$/i, "")
+      .trim() || "AnimeSalt";
+
+    const ogImgM = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+    const poster = unwrapImageUrl(ogImgM ? ogImgM[1] : "", origin);
+
+    const descM = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i);
+    const synopsis = decodeHtml(descM ? descM[1] : "").trim();
+
+    const isMovie = pageUrl.indexOf("/movies/") !== -1 || pageUrl.indexOf("/movie/") !== -1;
+    const idM = pageUrl.match(/\/(?:series|movies?)\/(\d+)/i);
+    const animeId = idM ? idM[1] : "";
+
+    const episodes = [];
+    const seenEp = {};
+
+    if (!isMovie && animeId) {
+      const flight = decodeNextFlight(html);
+      const token = '"animeId":' + animeId;
+      let searchFrom = flight.indexOf(token);
+      if (searchFrom < 0) searchFrom = 0;
+      const epKey = '"episodes":[';
+      let epIdx = flight.indexOf(epKey, searchFrom);
+      if (epIdx < 0 && searchFrom > 0) epIdx = flight.indexOf(epKey);
+
+      if (epIdx >= 0) {
+        const rawList = extractJsonArrayAfter(flight, epIdx + epKey.length - 1);
+        if (Array.isArray(rawList)) {
+          for (let i = 0; i < rawList.length; i++) {
+            const ep = rawList[i];
+            const num = toInt(ep && ep.number, 0);
+            if (num <= 0 || seenEp[num]) continue;
+            seenEp[num] = true;
+            const epUrl = origin + "/episode/" + animeId + "x" + num;
+            const epThumb = ep && ep.image ? unwrapImageUrl(ep.image, origin) : poster;
+            episodes.push({
+              id: "s" + toInt(ep.season, 1) + "e" + num,
+              season: toInt(ep.season, 1),
+              number: num,
+              title: ep.title ? ("Episode " + num + " · " + String(ep.title).trim()) : ("Episode " + num),
+              url: epUrl,
+              thumbnailUrl: epThumb
+            });
+          }
+        }
+      }
+
+      if (!episodes.length) {
+        const re = /\/episode\/(\d+)x(\d+)/gi;
+        let m;
+        while ((m = re.exec(html)) !== null) {
+          if (m[1] !== animeId) continue;
+          const num = toInt(m[2], 0);
+          if (num <= 0 || seenEp[num]) continue;
+          seenEp[num] = true;
+          episodes.push({
+            id: "s1e" + num,
+            season: 1,
+            number: num,
+            title: "Episode " + num,
+            url: origin + "/episode/" + animeId + "x" + num,
+            thumbnailUrl: poster
+          });
+        }
+      }
+      episodes.sort(function (a, b) { return a.number - b.number; });
+    }
+
+    if (!episodes.length) {
       episodes.push({
-        id: pageUrl,
-        title: isMovie ? title : "Episode 1",
+        id: "s1e1",
         season: 1,
         number: 1,
-        url: pageUrl
+        title: isMovie ? title : "Episode 1",
+        url: pageUrl,
+        thumbnailUrl: poster
       });
     }
 
     return {
       item: {
-        id: pageUrl,
+        id: makeItemId(pageUrl),
         title: title,
         url: pageUrl,
-        posterUrl: posterUrl,
-        synopsis: "",
+        posterUrl: poster,
+        backdropUrl: poster,
         type: isMovie ? "MOVIE" : "SERIES",
-        providerId: "animesalt"
+        year: "",
+        quality: "HD",
+        languages: ["Hindi", "Multi-Audio"],
+        genres: [],
+        rating: "",
+        synopsis: synopsis
       },
       episodes: episodes
     };
   },
 
-  getStreams: function (params) {
-    const base = animesaltBaseUrl();
-    const pageUrl = resolveUrl(base, (params && params.url) || "");
-    const isDownload = Boolean(params && params.isDownload);
-    const m = pageUrl.match(/\/episode\/(\d+)x(\d+)/i);
-    if (!m) return { streams: [] };
+  async getStreams(url, opts) {
+    const baseUrl = getBaseUrl();
+    const pageUrl = resolveAbsUrl(baseUrl, url);
+    const origin = getOrigin(pageUrl) || baseUrl;
+    const isDownload = Boolean(opts && opts.isDownload);
 
-    const animeId = m[1];
-    const epNum = m[2];
+    let animeId = "";
+    let epNum = 1;
+    const epM = pageUrl.match(/\/episode\/(\d+)x(\d+)/i);
+    const movM = pageUrl.match(/\/movies?\/(\d+)/i);
+    if (epM) {
+      animeId = epM[1];
+      epNum = toInt(epM[2], 1);
+    } else if (movM) {
+      animeId = movM[1];
+      epNum = 1;
+    }
+
     let servers = [];
-
-    try {
-      const apiRes = httpGetText(
-        base + "/api/servers?id=" + encodeURIComponent(animeId) + "&ep=" + encodeURIComponent(epNum),
-        { Referer: base + "/" },
-        12000
+    if (animeId) {
+      const apiRes = await fetchHttp(
+        origin + "/api/servers?" + buildQuery({ id: animeId, ep: epNum }),
+        origin + "/",
+        { Accept: "application/json, text/plain, */*" }
       );
-      const data = parseJsonSafe(apiRes.text);
-      if (data && Array.isArray(data.servers)) servers = data.servers;
-    } catch (e) {}
+      const apiJson = apiRes && apiRes.ok ? parseJsonSafe(apiRes.body) : null;
+      if (apiJson && Array.isArray(apiJson.servers)) {
+        servers = apiJson.servers;
+      }
+    }
 
-    if (servers.length === 0) {
-      try {
-        const pageRes = httpGetText(pageUrl, { Referer: base + "/" }, 12000);
-        const flight = decodeNextFlight(pageRes.text);
+    if (!servers.length) {
+      const pageRes = await fetchHttp(pageUrl, origin + "/");
+      if (pageRes && pageRes.ok && pageRes.body) {
+        const flight = decodeNextFlight(pageRes.body);
         const markers = ['"initialStreamServers":[', '"fallbackServers":['];
         for (let i = 0; i < markers.length; i++) {
           const idx = flight.indexOf(markers[i]);
           if (idx >= 0) {
             const arr = extractJsonArrayAfter(flight, idx + markers[i].length - 1);
-            if (Array.isArray(arr) && arr.length > 0) {
+            if (Array.isArray(arr) && arr.length) {
               servers = arr;
               break;
             }
           }
         }
-      } catch (e) {}
-    }
-
-    const streams = [];
-    const seenCodes = {};
-
-    for (let i = 0; i < servers.length; i++) {
-      const s = servers[i] || {};
-      const u = String(s.url || "");
-      const fm = u.match(/flixcloud\.cc\/(?:e|d)\/([A-Za-z0-9_-]+)/i);
-      if (fm && fm[1] && !seenCodes[fm[1]]) {
-        seenCodes[fm[1]] = true;
-        const audio = String(s.type || "").toUpperCase();
-        const resolved = extractFlixCloudStreams(fm[1], audio, base, isDownload);
-        for (let j = 0; j < resolved.length; j++) streams.push(resolved[j]);
       }
     }
 
-    return { streams: streams };
+    if (!servers.length) return { streams: [] };
+
+    const flixCodes = {};
+    const tasks = [];
+
+    function queueCandidate(candidateUrl, label, langs) {
+      const u = String(candidateUrl || "").trim();
+      if (!u) return;
+      if (/zephyrix\.org|zephyr|ravok\.buzz|ravok/i.test(u)) {
+        tasks.push(resolveZypter(u, label, langs));
+      } else if (u.indexOf("player.php?data=") !== -1) {
+        const dataB64 = getQueryParam(u, "data");
+        const decoded = parseJsonSafe(bytesToUtf8(b64DecodeBytes(dataB64)));
+        if (Array.isArray(decoded)) {
+          for (let di = 0; di < decoded.length; di++) {
+            const item = decoded[di];
+            if (item && item.link) {
+              tasks.push(resolveAbyssUrl(String(item.link), String(item.language || "")));
+            }
+          }
+        }
+      } else if (/abyssplayer|abysssplayer|dub-player/i.test(u)) {
+        tasks.push(resolveAbyssUrl(u, langs && langs[0] ? langs[0] : ""));
+      }
+    }
+
+    for (let i = 0; i < servers.length; i++) {
+      const s = servers[i] || {};
+      const u = String(s.url || "").trim();
+      const fm = u.match(/flixcloud\.cc\/(?:e|d)\/([A-Za-z0-9_-]+)/i);
+      if (fm && fm[1]) {
+        const code = fm[1];
+        if (!flixCodes[code]) flixCodes[code] = [];
+        const t = String(s.type || "").toLowerCase();
+        if (t && flixCodes[code].indexOf(t) === -1) flixCodes[code].push(t);
+        continue;
+      }
+
+      const langs = Array.isArray(s.languages)
+        ? s.languages.filter(function (x) { return typeof x === "string" && x.trim(); })
+        : [];
+      const baseLabel = String(s.server || "Multi-Audio").trim();
+
+      if (Array.isArray(s.tracks) && s.tracks.length) {
+        for (let ti = 0; ti < s.tracks.length; ti++) {
+          const tr = s.tracks[ti];
+          if (!tr || !tr.link) continue;
+          const l = tr.language ? [String(tr.language).trim()] : langs;
+          queueCandidate(tr.link, tr.language ? (baseLabel + " (" + tr.language + ")") : baseLabel, l);
+        }
+        continue;
+      }
+      queueCandidate(u, baseLabel, langs);
+    }
+
+    for (const code in flixCodes) {
+      if (!Object.prototype.hasOwnProperty.call(flixCodes, code)) continue;
+      const types = flixCodes[code];
+      const audioLabel = types.indexOf("sub") !== -1 && types.indexOf("dub") !== -1
+        ? "Dual Audio"
+        : (types.indexOf("dub") !== -1 ? "Dub" : (types.indexOf("sub") !== -1 ? "Sub" : "Multi-Audio"));
+      tasks.push(resolveFlixCloud(code, audioLabel));
+    }
+
+    const settled = await Promise.all(
+      tasks.map(function (p) {
+        return p.catch(function () { return []; });
+      })
+    );
+
+    const collected = [];
+    const seen = {};
+    for (let i = 0; i < settled.length; i++) {
+      const list = settled[i] || [];
+      for (let j = 0; j < list.length; j++) {
+        const st = list[j];
+        if (!st || !st.url || seen[st.url]) continue;
+        seen[st.url] = true;
+        collected.push(st);
+      }
+    }
+
+    collected.sort(function (a, b) {
+      if (isDownload) return (b._isDirect ? 1 : 0) - (a._isDirect ? 1 : 0);
+      return (a._isDirect ? 1 : 0) - (b._isDirect ? 1 : 0);
+    });
+
+    return {
+      streams: collected.map(function (c) {
+        return {
+          url: c.url,
+          quality: c.quality,
+          isHls: Boolean(c.isHls),
+          headers: c.headers || {},
+          audioLanguages: c.audioLanguages || [],
+          subtitles: c.subtitles || []
+        };
+      })
+    };
   }
 };
