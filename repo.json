@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.3.6",
+  "version": "1.3.7",
   "providers": [
     {
       "id": "pvrplay",
@@ -26,6 +26,16 @@
       "id": "missav",
       "name": "MissAV",
       "url": "providers/missav.js"
+    },
+    {
+      "id": "anikoto",
+      "name": "Anikoto",
+      "url": "providers/anikoto.js"
+    },
+    {
+      "id": "animesalt",
+      "name": "AnimeSalt",
+      "url": "providers/animesalt.js"
     }
   ]
 }
