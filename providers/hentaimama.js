@@ -55,6 +55,12 @@ const CATEGORY_CONFIG = {
     query: "filter=recent",
     uncensored: false
   },
+  trending: {
+    title: "Trending",
+    path: "/trending/",
+    query: "",
+    uncensored: false
+  },
   top_rated: {
     title: "Top Rated",
     path: "/hentai-series/",
@@ -515,12 +521,13 @@ const provider = {
     }
 
     const homeKeys = [
+      "latest",
+      "trending",
+      "top_rated",
       "most_watched_week",
       "most_watched_month",
       "most_watched_alltime",
-      "uncensored_most_watched",
-      "latest",
-      "top_rated"
+      "uncensored_most_watched"
     ];
 
     const settled = await Promise.all(
