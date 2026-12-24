@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -46,6 +46,11 @@
       "id": "rareanimes",
       "name": "RareAnimes",
       "url": "providers/rareanimes.js"
+    },
+    {
+      "id": "hentaimama",
+      "name": "HentaiMama",
+      "url": "providers/hentaimama.js"
     }
   ]
 }
