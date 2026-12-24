@@ -122,6 +122,108 @@ function makeItemId(url) {
   return String(url || "").replace(/^https?:\/\/[^\/]+/, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "item";
 }
 
+function normalizeBaseKey(str) {
+  return String(str || "")
+    .toLowerCase()
+    .replace(/[\(\[][^\)\]]*[\)\]]/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function parseAnimeSeasonInfo(rawTitle) {
+  let clean = String(rawTitle || "").replace(/\s+/g, " ").trim();
+  clean = clean.replace(/\s*\((?:tv|sub|dub|uncensored|censored)\)\s*$/i, "").trim();
+
+  const isPv = /\b(?:pv|teaser|trailer)\b\s*$/i.test(clean);
+  const isExtra = isPv || /\b(?:specials?|ova|ona|recap|picture drama|mini anime)\b/i.test(clean);
+
+  const partM = clean.match(/\b(?:part|cour)\s*(\d{1,2})\b/i);
+  const part = partM ? toInt(partM[1], 1) : 1;
+
+  let season = 1;
+  let explicit = false;
+  let baseTitle = clean;
+
+  const patterns = [
+    /^(.+?)\s*[:\-–]?\s*\bseason\s*(\d{1,2})\b(?:[\s:\-–].*)?$/i,
+    /^(.+?)\s*[:\-–]?\s*\b(\d{1,2})(?:st|nd|rd|th)\s+season\b(?:[\s:\-–].*)?$/i,
+    /^(.+?)\s*[:\-–]?\s*\bS(\d{1,2})\b(?:[\s:\-–].*)?$/i
+  ];
+
+  for (let i = 0; i < patterns.length; i++) {
+    const m = clean.match(patterns[i]);
+    if (m && m[1] && m[2]) {
+      const candidateBase = m[1].replace(/[\s:\-–]+$/, "").trim();
+      const sNum = toInt(m[2], 1);
+      if (candidateBase.length >= 2 && sNum >= 1 && sNum <= 30) {
+        baseTitle = candidateBase;
+        season = sNum;
+        explicit = true;
+        break;
+      }
+    }
+  }
+
+  if (!explicit) {
+    const partOnly = clean.match(/^(.+?)\s*[:\-–]?\s*\b(?:part|cour)\s*(\d{1,2})\b$/i);
+    if (partOnly && partOnly[1] && partOnly[1].trim().length >= 2) {
+      baseTitle = partOnly[1].replace(/[\s:\-–]+$/, "").trim();
+    }
+  }
+
+  return {
+    cleanBaseTitle: baseTitle || clean,
+    baseKey: normalizeBaseKey(baseTitle || clean),
+    season: season,
+    part: part,
+    explicit: explicit,
+    isPv: isPv,
+    isExtra: isExtra
+  };
+}
+
+function dedupeAnimeSeriesCards(items) {
+  const out = [];
+  const seriesGroups = {};
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!it || !it.title) continue;
+    const info = parseAnimeSeasonInfo(it.title);
+    if (info.isPv) continue;
+
+    if (it.type !== "SERIES" || info.isExtra || !info.baseKey) {
+      out.push(it);
+      continue;
+    }
+
+    const existing = seriesGroups[info.baseKey];
+    if (!existing) {
+      const card = Object.assign({}, it, { title: info.cleanBaseTitle });
+      seriesGroups[info.baseKey] = {
+        index: out.length,
+        season: info.season,
+        part: info.part,
+        explicit: info.explicit
+      };
+      out.push(card);
+    } else {
+      const isBetter =
+        info.season < existing.season ||
+        (info.season === existing.season && info.part < existing.part) ||
+        (info.season === existing.season && info.part === existing.part && !info.explicit && existing.explicit);
+      if (isBetter) {
+        out[existing.index] = Object.assign({}, it, { title: info.cleanBaseTitle });
+        existing.season = info.season;
+        existing.part = info.part;
+        existing.explicit = info.explicit;
+      }
+    }
+  }
+
+  return out;
+}
+
 function b64EncodeLatin1(str) {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   let out = "";
@@ -338,6 +440,114 @@ function parseAnimeSaltCards(html, baseUrl) {
   return out;
 }
 
+async function fetchAnimeSaltPageData(pageUrlRaw, baseUrl, seasonNum) {
+  let pageUrl = resolveAbsUrl(baseUrl, pageUrlRaw);
+  const origin = getOrigin(pageUrl) || baseUrl;
+  const epToSeries = pageUrl.match(/\/episode\/(\d+)x\d+/i);
+  if (epToSeries && epToSeries[1]) {
+    pageUrl = origin + "/series/" + epToSeries[1];
+  }
+
+  const res = await fetchHttp(pageUrl, origin + "/");
+  if (!res || !res.ok || !res.body) return null;
+
+  const html = res.body;
+  const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const ogTitleM = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
+  const title = stripTags(h1M ? h1M[1] : (ogTitleM ? ogTitleM[1] : "AnimeSalt"))
+    .replace(/^Watch\s+/i, "")
+    .replace(/\s+Free\s+in\s+.*$/i, "")
+    .replace(/\s*[-–|]\s*AnimeSalt\s*$/i, "")
+    .trim() || "AnimeSalt";
+
+  const ogImgM = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+  const poster = unwrapImageUrl(ogImgM ? ogImgM[1] : "", origin);
+  const descM = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i);
+  const synopsis = decodeHtml(descM ? descM[1] : "").trim();
+
+  const isMovie = pageUrl.indexOf("/movies/") !== -1 || pageUrl.indexOf("/movie/") !== -1;
+  const idM = pageUrl.match(/\/(?:series|movies?)\/(\d+)/i);
+  const animeId = idM ? idM[1] : "";
+
+  let year = "";
+  let rating = "";
+  const episodes = [];
+  const seenEp = {};
+
+  const flight = decodeNextFlight(html);
+  const yearM = flight.match(/"seasonYear":(\d{4})/);
+  if (yearM) year = yearM[1];
+  const scoreM = flight.match(/"averageScore":(\d{1,3})/);
+  if (scoreM) {
+    const sc = toInt(scoreM[1], 0);
+    if (sc > 0 && sc <= 100) rating = (sc / 10).toFixed(1);
+  }
+
+  if (!isMovie && animeId) {
+    const token = '"animeId":' + animeId;
+    let searchFrom = flight.indexOf(token);
+    if (searchFrom < 0) searchFrom = 0;
+    const epKey = '"episodes":[';
+    let epIdx = flight.indexOf(epKey, searchFrom);
+    if (epIdx < 0 && searchFrom > 0) epIdx = flight.indexOf(epKey);
+
+    if (epIdx >= 0) {
+      const rawList = extractJsonArrayAfter(flight, epIdx + epKey.length - 1);
+      if (Array.isArray(rawList)) {
+        for (let i = 0; i < rawList.length; i++) {
+          const ep = rawList[i];
+          const num = toInt(ep && ep.number, 0);
+          if (num <= 0 || seenEp[num]) continue;
+          seenEp[num] = true;
+          const epUrl = origin + "/episode/" + animeId + "x" + num;
+          const epThumb = ep && ep.image ? unwrapImageUrl(ep.image, origin) : poster;
+          episodes.push({
+            id: "s" + seasonNum + "e" + num,
+            season: seasonNum,
+            number: num,
+            title: ep.title ? ("Episode " + num + " · " + String(ep.title).trim()) : ("Episode " + num),
+            url: epUrl,
+            thumbnailUrl: epThumb
+          });
+        }
+      }
+    }
+
+    if (!episodes.length) {
+      const re = /\/episode\/(\d+)x(\d+)/gi;
+      let m;
+      while ((m = re.exec(html)) !== null) {
+        if (m[1] !== animeId) continue;
+        const num = toInt(m[2], 0);
+        if (num <= 0 || seenEp[num]) continue;
+        seenEp[num] = true;
+        episodes.push({
+          id: "s" + seasonNum + "e" + num,
+          season: seasonNum,
+          number: num,
+          title: "Episode " + num,
+          url: origin + "/episode/" + animeId + "x" + num,
+          thumbnailUrl: poster
+        });
+      }
+    }
+    episodes.sort(function (a, b) { return a.number - b.number; });
+  }
+
+  return {
+    pageUrl: pageUrl,
+    origin: origin,
+    animeId: animeId,
+    title: title,
+    poster: poster,
+    synopsis: synopsis,
+    year: year,
+    rating: rating,
+    isMovie: isMovie,
+    episodes: episodes
+  };
+}
+
 async function resolveZypter(embedUrl, label, langs) {
   const m = String(embedUrl).match(/\/video\/([a-zA-Z0-9_-]+)/) || String(embedUrl).match(/\/([a-zA-Z0-9_-]+)\/?$/);
   const dataId = m ? m[1] : "";
@@ -493,7 +703,6 @@ async function resolveFlixCloud(fileCode, audioLabel) {
     return [];
   }
 
-  // Use Range: bytes=0-0 so OkHttp follows the redirect to final CDN MKV without pulling the whole file body
   const headProbe = await fetchHttp(dlUrl, FLIXCLOUD_BASE + "/", {
     Origin: FLIXCLOUD_BASE,
     Range: "bytes=0-0"
@@ -521,11 +730,48 @@ async function resolveFlixCloud(fileCode, audioLabel) {
   }];
 }
 
+async function fetchAnimeSaltTypeaheadRaw(query, baseUrl) {
+  const apiRes = await fetchHttp(
+    baseUrl + "/api/typeahead?" + buildQuery({ q: query }),
+    baseUrl + "/",
+    { Accept: "application/json, text/plain, */*" }
+  );
+  const json = apiRes && apiRes.ok ? parseJsonSafe(apiRes.body) : null;
+  const results = json && Array.isArray(json.results) ? json.results : [];
+  const items = [];
+  const seen = {};
+  for (let i = 0; i < results.length; i++) {
+    const it = results[i];
+    if (!it || !it.anilistId || !it.title) continue;
+    const isMovie = String(it.format || "").toUpperCase() === "MOVIE";
+    const link = baseUrl + (isMovie ? "/movies/" : "/series/") + it.anilistId;
+    if (seen[link]) continue;
+    seen[link] = true;
+    const poster = unwrapImageUrl(it.image || "", baseUrl);
+    items.push({
+      id: makeItemId(link),
+      anilistId: String(it.anilistId),
+      title: String(it.title).trim(),
+      url: link,
+      posterUrl: poster,
+      backdropUrl: poster,
+      type: isMovie ? "MOVIE" : "SERIES",
+      year: "",
+      quality: "HD",
+      languages: ["Hindi", "Multi-Audio"],
+      genres: [],
+      rating: "",
+      synopsis: ""
+    });
+  }
+  return items;
+}
+
 const provider = {
   meta: {
     id: "animesalt",
     name: "AnimeSalt",
-    version: "1.0.1",
+    version: "1.0.2",
     baseUrl: DEFAULT_BASE_URL
   },
 
@@ -550,7 +796,7 @@ const provider = {
     for (let i = 0; i < targets.length; i++) {
       const res = responses[i];
       if (!res || !res.ok || !res.body) continue;
-      const items = parseAnimeSaltCards(res.body, baseUrl);
+      const items = dedupeAnimeSeriesCards(parseAnimeSaltCards(res.body, baseUrl));
       if (items.length) {
         sections.push({
           title: targets[i].title,
@@ -572,7 +818,7 @@ const provider = {
     const key = String(categoryId || "").trim().toLowerCase();
     const path = CATEGORY_PATHS[key] || "/browse/trending";
     const res = await fetchHttp(baseUrl + path, baseUrl + "/");
-    return { items: res && res.ok ? parseAnimeSaltCards(res.body, baseUrl) : [] };
+    return { items: res && res.ok ? dedupeAnimeSeriesCards(parseAnimeSaltCards(res.body, baseUrl)) : [] };
   },
 
   async search(query, page) {
@@ -580,162 +826,158 @@ const provider = {
     const q = String(query || "").trim();
     if (!q || Math.max(1, Number(page) || 1) > 1) return { items: [] };
 
-    const apiRes = await fetchHttp(
-      baseUrl + "/api/typeahead?" + buildQuery({ q: q }),
-      baseUrl + "/",
-      { Accept: "application/json, text/plain, */*" }
-    );
-    const json = apiRes && apiRes.ok ? parseJsonSafe(apiRes.body) : null;
-    const results = json && Array.isArray(json.results) ? json.results : [];
-    if (results.length) {
-      const items = [];
-      const seen = {};
-      for (let i = 0; i < results.length; i++) {
-        const it = results[i];
-        if (!it || !it.anilistId || !it.title) continue;
-        const isMovie = String(it.format || "").toUpperCase() === "MOVIE";
-        const link = baseUrl + (isMovie ? "/movies/" : "/series/") + it.anilistId;
-        if (seen[link]) continue;
-        seen[link] = true;
-        const poster = unwrapImageUrl(it.image || "", baseUrl);
-        items.push({
-          id: makeItemId(link),
-          title: String(it.title).trim(),
-          url: link,
-          posterUrl: poster,
-          backdropUrl: poster,
-          type: isMovie ? "MOVIE" : "SERIES",
-          year: "",
-          quality: "HD",
-          languages: ["Hindi", "Multi-Audio"],
-          genres: [],
-          rating: "",
-          synopsis: ""
-        });
-      }
-      if (items.length) return { items: items };
+    const apiItems = await fetchAnimeSaltTypeaheadRaw(q, baseUrl);
+    if (apiItems.length) {
+      return { items: dedupeAnimeSeriesCards(apiItems) };
     }
 
     const htmlRes = await fetchHttp(baseUrl + "/search?" + buildQuery({ q: q }), baseUrl + "/");
-    return { items: htmlRes && htmlRes.ok ? parseAnimeSaltCards(htmlRes.body, baseUrl) : [] };
+    return { items: htmlRes && htmlRes.ok ? dedupeAnimeSeriesCards(parseAnimeSaltCards(htmlRes.body, baseUrl)) : [] };
   },
 
   async getDetails(url) {
     const baseUrl = getBaseUrl();
-    let pageUrl = resolveAbsUrl(baseUrl, url);
-    const origin = getOrigin(pageUrl) || baseUrl;
-
-    const epToSeries = pageUrl.match(/\/episode\/(\d+)x\d+/i);
-    if (epToSeries && epToSeries[1]) {
-      pageUrl = origin + "/series/" + epToSeries[1];
+    const initial = await fetchAnimeSaltPageData(url, baseUrl, 1);
+    if (!initial) {
+      throw new Error("Failed to load AnimeSalt page");
     }
 
-    const res = await fetchHttp(pageUrl, origin + "/");
-    if (!res || !res.ok || !res.body) {
-      throw new Error("Failed to load AnimeSalt page (HTTP " + (res ? res.status : 0) + ")");
+    const parsedSelf = parseAnimeSeasonInfo(initial.title);
+    for (let i = 0; i < initial.episodes.length; i++) {
+      initial.episodes[i].season = parsedSelf.season;
+      initial.episodes[i].id = "s" + parsedSelf.season + "e" + initial.episodes[i].number;
     }
 
-    const html = res.body;
-    const h1M = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-    const ogTitleM = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
-    const title = stripTags(h1M ? h1M[1] : (ogTitleM ? ogTitleM[1] : "AnimeSalt"))
-      .replace(/^Watch\s+/i, "")
-      .replace(/\s+Free\s+in\s+.*$/i, "")
-      .replace(/\s*[-–|]\s*AnimeSalt\s*$/i, "")
-      .trim() || "AnimeSalt";
-
-    const ogImgM = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
-    const poster = unwrapImageUrl(ogImgM ? ogImgM[1] : "", origin);
-
-    const descM = html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i);
-    const synopsis = decodeHtml(descM ? descM[1] : "").trim();
-
-    const isMovie = pageUrl.indexOf("/movies/") !== -1 || pageUrl.indexOf("/movie/") !== -1;
-    const idM = pageUrl.match(/\/(?:series|movies?)\/(\d+)/i);
-    const animeId = idM ? idM[1] : "";
-
-    const episodes = [];
-    const seenEp = {};
-
-    if (!isMovie && animeId) {
-      const flight = decodeNextFlight(html);
-      const token = '"animeId":' + animeId;
-      let searchFrom = flight.indexOf(token);
-      if (searchFrom < 0) searchFrom = 0;
-      const epKey = '"episodes":[';
-      let epIdx = flight.indexOf(epKey, searchFrom);
-      if (epIdx < 0 && searchFrom > 0) epIdx = flight.indexOf(epKey);
-
-      if (epIdx >= 0) {
-        const rawList = extractJsonArrayAfter(flight, epIdx + epKey.length - 1);
-        if (Array.isArray(rawList)) {
-          for (let i = 0; i < rawList.length; i++) {
-            const ep = rawList[i];
-            const num = toInt(ep && ep.number, 0);
-            if (num <= 0 || seenEp[num]) continue;
-            seenEp[num] = true;
-            const epUrl = origin + "/episode/" + animeId + "x" + num;
-            const epThumb = ep && ep.image ? unwrapImageUrl(ep.image, origin) : poster;
-            episodes.push({
-              id: "s" + toInt(ep.season, 1) + "e" + num,
-              season: toInt(ep.season, 1),
-              number: num,
-              title: ep.title ? ("Episode " + num + " · " + String(ep.title).trim()) : ("Episode " + num),
-              url: epUrl,
-              thumbnailUrl: epThumb
-            });
-          }
-        }
-      }
-
-      if (!episodes.length) {
-        const re = /\/episode\/(\d+)x(\d+)/gi;
-        let m;
-        while ((m = re.exec(html)) !== null) {
-          if (m[1] !== animeId) continue;
-          const num = toInt(m[2], 0);
-          if (num <= 0 || seenEp[num]) continue;
-          seenEp[num] = true;
-          episodes.push({
-            id: "s1e" + num,
-            season: 1,
-            number: num,
-            title: "Episode " + num,
-            url: origin + "/episode/" + animeId + "x" + num,
-            thumbnailUrl: poster
-          });
-        }
-      }
-      episodes.sort(function (a, b) { return a.number - b.number; });
-    }
-
-    if (!episodes.length) {
-      episodes.push({
+    if (initial.isMovie || parsedSelf.isExtra || !parsedSelf.baseKey) {
+      const eps = initial.episodes.length ? initial.episodes : [{
         id: "s1e1",
         season: 1,
         number: 1,
-        title: isMovie ? title : "Episode 1",
-        url: pageUrl,
-        thumbnailUrl: poster
+        title: initial.isMovie ? initial.title : "Episode 1",
+        url: initial.pageUrl,
+        thumbnailUrl: initial.poster
+      }];
+      return {
+        item: {
+          id: makeItemId(initial.pageUrl),
+          title: initial.title,
+          url: initial.pageUrl,
+          posterUrl: initial.poster,
+          backdropUrl: initial.poster,
+          type: initial.isMovie ? "MOVIE" : "SERIES",
+          year: initial.year,
+          quality: "HD",
+          languages: ["Hindi", "Multi-Audio"],
+          genres: [],
+          rating: initial.rating,
+          synopsis: initial.synopsis
+        },
+        episodes: eps
+      };
+    }
+
+    // Discover sibling seasons via fast typeahead JSON API
+    const candidates = [{
+      animeId: initial.animeId,
+      url: initial.pageUrl,
+      season: parsedSelf.season,
+      part: parsedSelf.part,
+      loaded: initial
+    }];
+    const seenIds = {};
+    if (initial.animeId) seenIds[initial.animeId] = true;
+
+    try {
+      const siblings = await fetchAnimeSaltTypeaheadRaw(parsedSelf.cleanBaseTitle, initial.origin);
+      for (let i = 0; i < siblings.length; i++) {
+        const s = siblings[i];
+        if (s.type !== "SERIES" || !s.anilistId || seenIds[s.anilistId]) continue;
+        const si = parseAnimeSeasonInfo(s.title);
+        if (si.isExtra || si.baseKey !== parsedSelf.baseKey) continue;
+        seenIds[s.anilistId] = true;
+        candidates.push({
+          animeId: s.anilistId,
+          url: s.url,
+          season: si.season,
+          part: si.part,
+          loaded: null
+        });
+      }
+    } catch (e) {}
+
+    candidates.sort(function (a, b) {
+      if (a.season !== b.season) return a.season - b.season;
+      return a.part - b.part;
+    });
+
+    const capped = candidates.slice(0, 8);
+    await Promise.all(
+      capped.map(async function (cand) {
+        if (cand.loaded) return;
+        try {
+          cand.loaded = await fetchAnimeSaltPageData(cand.url, initial.origin, cand.season);
+        } catch (e) {}
+      })
+    );
+
+    const mergedEpisodes = [];
+    const seasonEpMax = {};
+    let primaryMeta = initial;
+
+    for (let i = 0; i < capped.length; i++) {
+      const cand = capped[i];
+      const data = cand.loaded;
+      if (!data || !data.episodes || !data.episodes.length) continue;
+      if (cand.season === 1 && cand.part === 1) {
+        primaryMeta = data;
+      }
+      const sNum = cand.season;
+      const offset = seasonEpMax[sNum] || 0;
+      let maxInPart = offset;
+
+      for (let j = 0; j < data.episodes.length; j++) {
+        const ep = data.episodes[j];
+        const finalNum = offset > 0 ? (offset + j + 1) : ep.number;
+        if (finalNum > maxInPart) maxInPart = finalNum;
+        mergedEpisodes.push({
+          id: "s" + sNum + "e" + finalNum,
+          season: sNum,
+          number: finalNum,
+          title: ep.title,
+          url: ep.url,
+          thumbnailUrl: ep.thumbnailUrl || data.poster || primaryMeta.poster
+        });
+      }
+      seasonEpMax[sNum] = maxInPart;
+    }
+
+    if (!mergedEpisodes.length) {
+      mergedEpisodes.push({
+        id: "s" + parsedSelf.season + "e1",
+        season: parsedSelf.season,
+        number: 1,
+        title: "Episode 1",
+        url: initial.pageUrl,
+        thumbnailUrl: initial.poster
       });
     }
 
     return {
       item: {
-        id: makeItemId(pageUrl),
-        title: title,
-        url: pageUrl,
-        posterUrl: poster,
-        backdropUrl: poster,
-        type: isMovie ? "MOVIE" : "SERIES",
-        year: "",
+        id: makeItemId(primaryMeta.pageUrl),
+        title: parsedSelf.cleanBaseTitle,
+        url: primaryMeta.pageUrl,
+        posterUrl: primaryMeta.poster || initial.poster,
+        backdropUrl: primaryMeta.poster || initial.poster,
+        type: "SERIES",
+        year: primaryMeta.year || initial.year,
         quality: "HD",
         languages: ["Hindi", "Multi-Audio"],
         genres: [],
-        rating: "",
-        synopsis: synopsis
+        rating: primaryMeta.rating || initial.rating,
+        synopsis: primaryMeta.synopsis || initial.synopsis
       },
-      episodes: episodes
+      episodes: mergedEpisodes
     };
   },
 
