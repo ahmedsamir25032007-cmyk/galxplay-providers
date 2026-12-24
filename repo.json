@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -51,6 +51,11 @@
       "id": "hentaimama",
       "name": "HentaiMama",
       "url": "providers/hentaimama.js"
+    },
+    {
+      "id": "hentaihaven",
+      "name": "HentaiHaven",
+      "url": "providers/hentaihaven.js"
     }
   ]
 }
