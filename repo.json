@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.3.9",
+  "version": "1.4.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -36,6 +36,16 @@
       "id": "animesalt",
       "name": "AnimeSalt",
       "url": "providers/animesalt.js"
+    },
+    {
+      "id": "anidream",
+      "name": "AniDream",
+      "url": "providers/anidream.js"
+    },
+    {
+      "id": "rareanimes",
+      "name": "RareAnimes",
+      "url": "providers/rareanimes.js"
     }
   ]
 }
