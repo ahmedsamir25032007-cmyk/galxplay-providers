@@ -96,7 +96,7 @@ function parseMangaCards(html, base) {
     seen[id] = true;
 
     const start = Math.max(0, m.index - 220);
-    const end = Math.min(str.length, m.index + 950);
+    const end = Math.min(str.length, m.index + 1500);
     const win = str.slice(start, end);
 
     let poster = "";
@@ -114,7 +114,9 @@ function parseMangaCards(html, base) {
     }
     if (!title) title = slugToTitle(slug);
 
-    const typeM = win.match(/>\s*(manga|manhwa|manhua|novel|one-shot)\s*</i);
+    const typeM =
+      win.match(/bg-purple-500[^>]*>\s*(manhwa|manhua|manga|novel|one-shot)\s*</i) ||
+      win.match(/>\s*(manhwa|manhua|one-shot|novel|manga)\s*</i);
     items.push({
       id: id,
       title: title,
@@ -131,7 +133,7 @@ const provider = {
   meta: {
     id: "mangapill",
     name: "MangaPill",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL,
     nsfw: false,
     posterStyle: "portrait",

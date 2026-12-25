@@ -84,7 +84,9 @@ async function httpGet(url, referer) {
 function parseSearchArticles(html, base) {
   const items = [];
   const seen = {};
-  const chunks = String(html || "").split(/<article\b/i);
+  const raw = String(html || "");
+  let chunks = raw.split(/<article[^>]*class=["'][^"']*bg-base-300[^"']*["'][^>]*>/i);
+  if (chunks.length <= 1) chunks = raw.split(/<article\b/i);
   for (let i = 1; i < chunks.length; i++) {
     const block = chunks[i];
     const linkM = block.match(/href=["']((?:https?:\/\/[^"']+)?\/series\/([A-Za-z0-9]+)\/([^"'?#]+))["']/i);
@@ -111,14 +113,16 @@ function parseSearchArticles(html, base) {
     }
     if (!title) title = slugToTitle(slug);
 
-    const typeM = block.match(/>\s*(Manga|Manhwa|Manhua|OEL|One-shot)\s*</i);
+    const typeM =
+      block.match(/Type\s*:\s*<[^>]*>\s*(Manhwa|Manhua|Manga|OEL|One-shot)\s*</i) ||
+      block.match(/>\s*(Manhwa|Manhua|OEL|One-shot|Manga)\s*</i);
     items.push({
       id: seriesId,
       title: title,
       url: url,
       posterUrl: poster,
       type: "SERIES",
-      quality: typeM ? typeM[1] : "MANGA"
+      quality: typeM ? typeM[1].toUpperCase() : "MANGA"
     });
   }
   return items;
@@ -128,7 +132,7 @@ const provider = {
   meta: {
     id: "weebcentral",
     name: "WeebCentral",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL,
     nsfw: false,
     posterStyle: "portrait",
