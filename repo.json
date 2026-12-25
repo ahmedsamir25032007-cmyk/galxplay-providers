@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -56,6 +56,21 @@
       "id": "hentaihaven",
       "name": "HentaiHaven",
       "url": "providers/hentaihaven.js"
+    },
+    {
+      "id": "pornhub",
+      "name": "Pornhub",
+      "url": "providers/pornhub.js"
+    },
+    {
+      "id": "xhamster",
+      "name": "xHamster",
+      "url": "providers/xhamster.js"
+    },
+    {
+      "id": "eporner",
+      "name": "Eporner",
+      "url": "providers/eporner.js"
     }
   ]
 }
