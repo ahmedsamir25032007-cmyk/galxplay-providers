@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.7.3",
+  "version": "1.8.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -99,6 +99,38 @@
       "url": "providers/eporner.js",
       "nsfw": true,
       "posterStyle": "landscape"
+    },
+    {
+      "id": "weebcentral",
+      "name": "WeebCentral",
+      "url": "providers/weebcentral.js",
+      "nsfw": false,
+      "posterStyle": "portrait",
+      "contentType": "manga"
+    },
+    {
+      "id": "mangapill",
+      "name": "MangaPill",
+      "url": "providers/mangapill.js",
+      "nsfw": false,
+      "posterStyle": "portrait",
+      "contentType": "manga"
+    },
+    {
+      "id": "manhwa18",
+      "name": "Manhwa18",
+      "url": "providers/manhwa18.js",
+      "nsfw": true,
+      "posterStyle": "portrait",
+      "contentType": "manga"
+    },
+    {
+      "id": "hentaifox",
+      "name": "HentaiFox",
+      "url": "providers/hentaifox.js",
+      "nsfw": true,
+      "posterStyle": "portrait",
+      "contentType": "manga"
     }
   ]
 }

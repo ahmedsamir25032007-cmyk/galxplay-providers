@@ -114,5 +114,39 @@
     "hostHint": "eporner",
     "autoUpdate": false,
     "fallbacks": []
+  },
+  "weebcentral": {
+    "name": "WeebCentral",
+    "file": "providers/weebcentral.js",
+    "url": "https://weebcentral.com",
+    "hostHint": "weebcentral",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "mangapill": {
+    "name": "MangaPill",
+    "file": "providers/mangapill.js",
+    "url": "https://mangapill.com",
+    "hostHint": "mangapill",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "manhwa18": {
+    "name": "Manhwa18",
+    "file": "providers/manhwa18.js",
+    "url": "https://manhwa18.cc",
+    "hostHint": "manhwa18",
+    "autoUpdate": false,
+    "fallbacks": [
+      "https://manhwa18.net"
+    ]
+  },
+  "hentaifox": {
+    "name": "HentaiFox",
+    "file": "providers/hentaifox.js",
+    "url": "https://hentaifox.com",
+    "hostHint": "hentaifox",
+    "autoUpdate": false,
+    "fallbacks": []
   }
 }
