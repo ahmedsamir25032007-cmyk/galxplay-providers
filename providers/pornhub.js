@@ -1,62 +1,62 @@
 /**
  * GalxPlay Provider: Pornhub (18+)
- * Source: https://www.pornhub.org
- * v1.1.0: Batched home requests, Fast-Start 720p + 1080p HLS ordering, get_media fallback.
+ * Source: https://www.pornhub.org (Official Webmasters JSON API + Fast HLS streams)
+ * v1.2.0: Switched catalog/search/categories to lightweight JSON API (fixes 0-video / HTML challenge issue).
  */
 
 const DEFAULT_BASE_URL = "https://www.pornhub.org";
+const API_BASE = "https://www.pornhub.org/webmasters";
 const DEFAULT_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
 const MULTI_CATEGORIES = [
-  { id: "indian", name: "Indian", query: "indian" },
-  { id: "desi_bhabhi", name: "Desi & Bhabhi", query: "indian bhabhi" },
-  { id: "milf", name: "MILF", query: "milf" },
-  { id: "step_mom", name: "Step Mom", query: "step mom" },
-  { id: "step_sister", name: "Step Sister", query: "step sister" },
-  { id: "teen", name: "Teen 18+", query: "teen" },
-  { id: "amateur", name: "Amateur", query: "amateur" },
-  { id: "homemade", name: "Homemade", query: "homemade" },
-  { id: "anal", name: "Anal", query: "anal" },
-  { id: "big_tits", name: "Big Tits", query: "big tits" },
-  { id: "big_ass", name: "Big Ass", query: "big ass" },
-  { id: "blowjob", name: "Blowjob", query: "blowjob" },
-  { id: "creampie", name: "Creampie", query: "creampie" },
-  { id: "threesome", name: "Threesome", query: "threesome" },
-  { id: "lesbian", name: "Lesbian", query: "lesbian" },
-  { id: "hardcore", name: "Hardcore", query: "hardcore" },
-  { id: "pov", name: "POV", query: "pov" },
-  { id: "japanese", name: "Japanese", query: "japanese" },
-  { id: "asian", name: "Asian", query: "asian" },
-  { id: "korean", name: "Korean", query: "korean" },
-  { id: "latina", name: "Latina", query: "latina" },
-  { id: "ebony", name: "Ebony", query: "ebony" },
-  { id: "massage", name: "Massage", query: "massage" },
-  { id: "public", name: "Public", query: "public" },
-  { id: "office", name: "Office", query: "office" },
-  { id: "college", name: "College", query: "college" },
-  { id: "rough", name: "Rough", query: "rough" },
-  { id: "bdsm", name: "BDSM", query: "bdsm" },
-  { id: "cuckold", name: "Cuckold", query: "cuckold" },
-  { id: "gangbang", name: "Gangbang", query: "gangbang" },
-  { id: "romantic", name: "Romantic", query: "romantic" },
-  { id: "4k_uhd", name: "4K Ultra HD", query: "4k" },
-  { id: "cumshot", name: "Cumshot", query: "cumshot" },
-  { id: "redhead", name: "Redhead", query: "redhead" },
-  { id: "blonde", name: "Blonde", query: "blonde" },
-  { id: "brunette", name: "Brunette", query: "brunette" }
+  { id: "indian", name: "Indian", category: "indian" },
+  { id: "desi_bhabhi", name: "Desi & Bhabhi", search: "indian bhabhi" },
+  { id: "milf", name: "MILF", category: "milf" },
+  { id: "step_mom", name: "Step Mom", search: "step mom" },
+  { id: "step_sister", name: "Step Sister", search: "step sister" },
+  { id: "teen", name: "Teen 18+", category: "18-25" },
+  { id: "amateur", name: "Amateur", category: "amateur" },
+  { id: "homemade", name: "Homemade", search: "homemade" },
+  { id: "anal", name: "Anal", category: "anal" },
+  { id: "big_tits", name: "Big Tits", category: "big-tits" },
+  { id: "big_ass", name: "Big Ass", category: "big-ass" },
+  { id: "blowjob", name: "Blowjob", category: "blowjob" },
+  { id: "creampie", name: "Creampie", category: "creampie" },
+  { id: "threesome", name: "Threesome", category: "threesome" },
+  { id: "lesbian", name: "Lesbian", category: "lesbian" },
+  { id: "hardcore", name: "Hardcore", category: "hardcore" },
+  { id: "pov", name: "POV", category: "pov" },
+  { id: "japanese", name: "Japanese", category: "japanese" },
+  { id: "asian", name: "Asian", category: "asian" },
+  { id: "korean", name: "Korean", category: "korean" },
+  { id: "latina", name: "Latina", category: "latina" },
+  { id: "ebony", name: "Ebony", category: "ebony" },
+  { id: "massage", name: "Massage", category: "massage" },
+  { id: "public", name: "Public", category: "public" },
+  { id: "office", name: "Office", search: "office" },
+  { id: "college", name: "College", category: "college" },
+  { id: "rough", name: "Rough", category: "rough-sex" },
+  { id: "bdsm", name: "BDSM", category: "bondage" },
+  { id: "cuckold", name: "Cuckold", category: "cuckold" },
+  { id: "gangbang", name: "Gangbang", category: "gangbang" },
+  { id: "romantic", name: "Romantic", category: "romantic" },
+  { id: "4k_uhd", name: "4K Ultra HD", search: "4k" },
+  { id: "cumshot", name: "Cumshot", category: "cumshot" },
+  { id: "redhead", name: "Redhead", category: "redhead" },
+  { id: "blonde", name: "Blonde", category: "blonde" },
+  { id: "brunette", name: "Brunette", category: "brunette" }
 ];
 
 const SORT_ROUTES = {
-  latest_release: { title: "Latest Release", path: "/video?o=cm" },
-  top_rated_all: { title: "Top Rated (All Time)", path: "/video?o=tr&t=a" },
-  most_watched_week: { title: "Most Watched — This Week", path: "/video?o=mv&t=w" },
-  most_watched_month: { title: "Most Watched — This Month", path: "/video?o=mv&t=m" },
-  most_watched_year: { title: "Most Watched — This Year", path: "/video?o=mv&t=y" },
-  most_watched_all: { title: "Most Watched — All Time", path: "/video?o=mv&t=a" },
-  cat_indian: { title: "Indian", search: "indian" },
-  cat_milf: { title: "MILF", search: "milf" },
-  cat_4k: { title: "4K Ultra HD", search: "4k" }
+  latest_release: { title: "Latest Release", ordering: "newest" },
+  top_rated_all: { title: "Top Rated (All Time)", ordering: "rating", period: "alltime" },
+  most_watched_week: { title: "Most Watched — This Week", ordering: "mostviewed", period: "weekly" },
+  most_watched_month: { title: "Most Watched — This Month", ordering: "mostviewed", period: "monthly" },
+  most_watched_all: { title: "Most Watched — All Time", ordering: "mostviewed", period: "alltime" },
+  cat_indian: { title: "Indian", category: "indian", ordering: "mostviewed" },
+  cat_milf: { title: "MILF", category: "milf", ordering: "mostviewed" },
+  cat_4k: { title: "4K Ultra HD", search: "4k", ordering: "mostviewed" }
 };
 
 function parseHostResponse(raw, fallbackUrl) {
@@ -74,12 +74,22 @@ function parseHostResponse(raw, fallbackUrl) {
 async function httpGet(url, referer) {
   const headers = {
     "User-Agent": DEFAULT_UA,
-    Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+    Accept: "application/json,text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9"
   };
   if (referer) headers.Referer = referer;
   const raw = await host.httpGet(url, JSON.stringify(headers));
   return parseHostResponse(raw, url);
+}
+
+async function fetchJson(url) {
+  const res = await httpGet(url, DEFAULT_BASE_URL + "/");
+  if (!res || !res.ok || !res.body) return null;
+  try {
+    return JSON.parse(res.body);
+  } catch (e) {
+    return null;
+  }
 }
 
 function decodeEntities(str) {
@@ -106,58 +116,65 @@ function normalizeUrl(raw) {
   return DEFAULT_BASE_URL + (u.charAt(0) === "/" ? u : "/" + u);
 }
 
-function parseVideoCards(html) {
-  const src = String(html || "");
-  const items = [];
-  const seen = {};
+function mapApiVideo(v) {
+  if (!v || !v.video_id) return null;
+  const vkey = String(v.video_id);
+  const title = decodeEntities(v.title || vkey);
+  const poster = normalizeUrl(
+    v.default_thumb ||
+    v.thumb ||
+    (Array.isArray(v.thumbs) && v.thumbs[0] && v.thumbs[0].src) ||
+    ""
+  );
+  const dur = v.duration ? String(v.duration) : "";
+  const yearM = String(v.publish_date || "").match(/^(\d{4})/);
+  const rating = v.rating ? Math.round(Number(v.rating)) + "%" : "";
+  return {
+    id: vkey,
+    title: title,
+    url: DEFAULT_BASE_URL + "/view_video.php?viewkey=" + encodeURIComponent(vkey),
+    posterUrl: poster,
+    backdropUrl: poster,
+    type: "MOVIE",
+    year: yearM ? yearM[1] : "",
+    quality: "HD" + (dur ? " · " + dur : ""),
+    rating: rating,
+    languages: ["English"]
+  };
+}
 
-  let blocks = src.split(/(?=<li\b[^>]*data-video-(?:vkey|id)=|<div\b[^>]*data-video-id=)/i);
-  if (blocks.length < 4) {
-    blocks = src.split(/(?=view_video\.php\?viewkey=)/i);
+async function apiSearch(opts, page) {
+  const p = Math.max(1, Number(page) || 1);
+  const params = ["thumbsize=large_hd", "page=" + p];
+  if (opts.ordering) params.push("ordering=" + encodeURIComponent(opts.ordering));
+  if (opts.period) params.push("period=" + encodeURIComponent(opts.period));
+  if (opts.category) params.push("category=" + encodeURIComponent(opts.category));
+  if (opts.search) params.push("search=" + encodeURIComponent(opts.search));
+
+  const data = await fetchJson(API_BASE + "/search?" + params.join("&"));
+  const list = data && Array.isArray(data.videos) ? data.videos : [];
+  const filtered = opts.allowAllSegments
+    ? list
+    : list.filter(function (v) { return !v || String(v.segment || "").toLowerCase() !== "gay"; });
+  const finalRows = filtered.length ? filtered : list;
+  return finalRows.map(mapApiVideo).filter(Boolean);
+}
+
+async function fetchByRouteKey(key, page) {
+  const cfg = SORT_ROUTES[key];
+  if (cfg) return apiSearch(cfg, page);
+  const mc = MULTI_CATEGORIES.find(function (x) { return x.id === key; });
+  if (mc) {
+    return apiSearch(
+      {
+        category: mc.category || "",
+        search: mc.search || "",
+        ordering: "mostviewed"
+      },
+      page
+    );
   }
-
-  for (let i = 0; i < blocks.length; i++) {
-    const chunk = blocks[i].slice(0, 4500);
-    const vkM = chunk.match(/view_video\.php\?viewkey=([a-z0-9]+)/i);
-    if (!vkM || !vkM[1]) continue;
-    const vkey = vkM[1];
-    if (seen[vkey]) continue;
-
-    const p1 = chunk.match(/data-poster=["']([^"']+)["']/i);
-    const p2 = chunk.match(/data-thumb_url=["']([^"']+)["']/i);
-    const p3 = chunk.match(/data-mediabook=["'][^"']+["'][^>]*src=["']([^"']+)["']/i);
-    const p4 = chunk.match(/data-src=["'](https?:\/\/[^"']*(?:phncdn|thumb)[^"']+)["']/i);
-    const p5 = chunk.match(/<img\b[^>]*src=["'](https?:\/\/[^"']*phncdn\.com[^"']+)["']/i);
-    const poster = normalizeUrl((p1 && p1[1]) || (p2 && p2[1]) || (p3 && p3[1]) || (p4 && p4[1]) || (p5 && p5[1]) || "");
-
-    const t1 = chunk.match(/<span\b[^>]*class=["'][^"']*title[^"']*["'][^>]*>[\s\S]{0,250}?<a\b[^>]*>([\s\S]{2,220}?)<\/a>/i);
-    const t2 = chunk.match(/<a\b[^>]*href=["'][^"']*view_video\.php\?viewkey=[^"']*["'][^>]*title=["']([^"']{2,220})["']/i);
-    const t3 = chunk.match(/title=["']([^"']{4,220})["'][^>]*href=["'][^"']*view_video\.php\?viewkey=/i);
-    const t4 = chunk.match(/<img\b[^>]*alt=["']([^"']{3,220})["']/i);
-    const title = cleanText((t1 && t1[1]) || (t2 && t2[1]) || (t3 && t3[1]) || (t4 && t4[1]) || "");
-    if (!title || /^pornhub$/i.test(title)) continue;
-
-    const durM = chunk.match(/class=["'][^"']*(?:duration|time)[^"']*["'][^>]*>([^<]{2,14})</i);
-    const dur = durM ? cleanText(durM[1]) : "";
-    const isHd = /hd-thumbnail|hdVideo|1080p|720p/i.test(chunk);
-    const quality = (isHd ? "HD" : "SD") + (dur ? " · " + dur : "");
-
-    seen[vkey] = true;
-    items.push({
-      id: vkey,
-      title: title,
-      url: DEFAULT_BASE_URL + "/view_video.php?viewkey=" + vkey,
-      posterUrl: poster,
-      backdropUrl: poster,
-      type: "MOVIE",
-      year: "",
-      quality: quality,
-      rating: "",
-      languages: ["English"]
-    });
-  }
-
-  return items;
+  return apiSearch({ ordering: "newest" }, page);
 }
 
 function buildMultiCategoryCards(fallbackPool) {
@@ -179,29 +196,9 @@ function buildMultiCategoryCards(fallbackPool) {
   });
 }
 
-async function fetchSortOrSearch(key, page) {
-  const p = Math.max(1, Number(page) || 1);
-  const cfg = SORT_ROUTES[key];
-  let url = DEFAULT_BASE_URL + "/video?o=cm&page=" + p;
-  if (cfg && cfg.path) {
-    url = DEFAULT_BASE_URL + cfg.path + "&page=" + p;
-  } else if (cfg && cfg.search) {
-    url = DEFAULT_BASE_URL + "/video/search?search=" + encodeURIComponent(cfg.search) + "&o=mv&page=" + p;
-  } else {
-    const mc = MULTI_CATEGORIES.find(function (x) { return x.id === key; });
-    if (mc) {
-      url = DEFAULT_BASE_URL + "/video/search?search=" + encodeURIComponent(mc.query) + "&o=mv&page=" + p;
-    }
-  }
-  const res = await httpGet(url, DEFAULT_BASE_URL + "/");
-  if (!res || !res.ok || !res.body) return [];
-  return parseVideoCards(res.body);
-}
-
 function fastStartScore(label) {
   const m = String(label || "").match(/(\d{3,4})p/i);
   const q = m ? parseInt(m[1], 10) : 0;
-  // Prioritize 720p for instant mobile start, then 1080p/4K, then 480p/240p
   if (q === 720) return 5000;
   if (q === 1080) return 4500;
   if (q > 1080) return 4000;
@@ -212,7 +209,7 @@ const provider = {
   meta: {
     id: "pornhub",
     name: "Pornhub",
-    version: "1.1.0",
+    version: "1.2.0",
     baseUrl: DEFAULT_BASE_URL,
     nsfw: true,
     posterStyle: "landscape"
@@ -221,7 +218,7 @@ const provider = {
   async getHome(page) {
     const p = Math.max(1, Number(page) || 1);
     if (p > 1) {
-      const items = await fetchSortOrSearch("latest_release", p);
+      const items = await fetchByRouteKey("latest_release", p);
       return {
         sections: items.length
           ? [{ title: "Latest Release — Page " + p, categoryId: "latest_release", items: items }]
@@ -233,8 +230,7 @@ const provider = {
       "latest_release",
       "top_rated_all",
       "most_watched_week",
-      "most_watched_month",
-      "most_watched_year"
+      "most_watched_month"
     ];
     const wave2Keys = [
       "most_watched_all",
@@ -243,8 +239,8 @@ const provider = {
       "cat_4k"
     ];
 
-    const w1 = await Promise.all(wave1Keys.map(function (k) { return fetchSortOrSearch(k, 1).catch(function () { return []; }); }));
-    const w2 = await Promise.all(wave2Keys.map(function (k) { return fetchSortOrSearch(k, 1).catch(function () { return []; }); }));
+    const w1 = await Promise.all(wave1Keys.map(function (k) { return fetchByRouteKey(k, 1).catch(function () { return []; }); }));
+    const w2 = await Promise.all(wave2Keys.map(function (k) { return fetchByRouteKey(k, 1).catch(function () { return []; }); }));
 
     const allKeys = wave1Keys.concat(wave2Keys);
     const settled = w1.concat(w2);
@@ -258,7 +254,7 @@ const provider = {
     }
 
     const sections = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 5; i++) {
       const k = allKeys[i];
       const items = settled[i] || [];
       if (items.length) {
@@ -272,7 +268,7 @@ const provider = {
       items: buildMultiCategoryCards(fallbackPosters)
     });
 
-    for (let i = 6; i < allKeys.length; i++) {
+    for (let i = 5; i < allKeys.length; i++) {
       const k = allKeys[i];
       const items = settled[i] || [];
       if (items.length) {
@@ -288,24 +284,17 @@ const provider = {
     const p = Math.max(1, Number(page) || 1);
     if (key === "multi_category") {
       if (p > 1) return { items: [] };
-      const sample = await fetchSortOrSearch("most_watched_week", 1);
+      const sample = await fetchByRouteKey("most_watched_week", 1);
       const pool = sample.map(function (x) { return x.posterUrl; }).filter(Boolean);
       return { items: buildMultiCategoryCards(pool) };
     }
-    const items = await fetchSortOrSearch(key, p);
-    return { items: items };
+    return { items: await fetchByRouteKey(key, p) };
   },
 
   async search(query, page) {
     const q = String(query || "").trim();
     if (!q) return { items: [] };
-    const p = Math.max(1, Number(page) || 1);
-    const res = await httpGet(
-      DEFAULT_BASE_URL + "/video/search?search=" + encodeURIComponent(q) + "&page=" + p,
-      DEFAULT_BASE_URL + "/"
-    );
-    if (!res || !res.ok || !res.body) return { items: [] };
-    return { items: parseVideoCards(res.body) };
+    return { items: await apiSearch({ search: q, ordering: "mostviewed", allowAllSegments: true }, page) };
   },
 
   async getDetails(url) {
@@ -314,10 +303,10 @@ const provider = {
     const catM = targetUrl.match(/\/galx-category\/([a-z0-9_]+)/i);
     if (catM && catM[1]) {
       const catId = catM[1].toLowerCase();
-      const cat = MULTI_CATEGORIES.find(function (x) { return x.id === catId; }) || { id: catId, name: catId.toUpperCase(), query: catId };
+      const cat = MULTI_CATEGORIES.find(function (x) { return x.id === catId; }) || { id: catId, name: catId.toUpperCase(), search: catId };
       const pages = await Promise.all([
-        fetchSortOrSearch(cat.id, 1).catch(function () { return []; }),
-        fetchSortOrSearch(cat.id, 2).catch(function () { return []; })
+        fetchByRouteKey(cat.id, 1).catch(function () { return []; }),
+        fetchByRouteKey(cat.id, 2).catch(function () { return []; })
       ]);
       const merged = [];
       const seen = {};
@@ -361,45 +350,57 @@ const provider = {
       };
     }
 
-    const res = await httpGet(targetUrl, DEFAULT_BASE_URL + "/");
-    if (!res || !res.ok || !res.body) {
-      throw new Error("Failed to load Pornhub video (HTTP " + (res ? res.status : 0) + ")");
-    }
-    const html = res.body;
-    const h1M = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
-    const ogTitleM = html.match(/property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
-    const ogImgM = html.match(/property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
     const vkM = targetUrl.match(/viewkey=([a-z0-9]+)/i);
-    const vkey = vkM ? vkM[1] : "ph-video";
-    const title = cleanText((h1M && h1M[1]) || (ogTitleM && ogTitleM[1]) || vkey);
-    const posterUrl = ogImgM ? normalizeUrl(ogImgM[1]) : "";
+    const vkey = vkM ? vkM[1] : "";
+    let title = vkey || "Pornhub Video";
+    let posterUrl = "";
+    let year = "";
+    let rating = "";
+    let genres = [];
 
-    const genres = [];
-    const gRe = /href=["']\/video\?c=\d+["'][^>]*>([^<]{2,35})</gi;
-    let gm;
-    while ((gm = gRe.exec(html)) !== null && genres.length < 8) {
-      const g = cleanText(gm[1]);
-      if (g && genres.indexOf(g) === -1) genres.push(g);
+    if (vkey) {
+      const apiData = await fetchJson(API_BASE + "/video_by_id?id=" + encodeURIComponent(vkey) + "&thumbsize=large_hd");
+      const v = apiData && apiData.video ? apiData.video : null;
+      if (v) {
+        title = decodeEntities(v.title || title);
+        posterUrl = normalizeUrl(v.default_thumb || v.thumb || "");
+        const ym = String(v.publish_date || "").match(/^(\d{4})/);
+        if (ym) year = ym[1];
+        if (v.rating) rating = Math.round(Number(v.rating)) + "%";
+        if (Array.isArray(v.categories)) {
+          genres = v.categories.map(function (c) { return decodeEntities(c && c.category); }).filter(Boolean).slice(0, 8);
+        }
+      }
+    }
+
+    if (!posterUrl) {
+      const res = await httpGet(targetUrl, DEFAULT_BASE_URL + "/");
+      if (res && res.ok && res.body) {
+        const ogTitleM = res.body.match(/property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
+        const ogImgM = res.body.match(/property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
+        if (ogTitleM && ogTitleM[1]) title = cleanText(ogTitleM[1]);
+        if (ogImgM && ogImgM[1]) posterUrl = normalizeUrl(ogImgM[1]);
+      }
     }
 
     return {
       item: {
-        id: vkey,
+        id: vkey || "ph-video",
         title: title,
         url: targetUrl,
         posterUrl: posterUrl,
         backdropUrl: posterUrl,
         type: "MOVIE",
-        year: "",
+        year: year,
         quality: "HD · HLS",
         languages: ["English"],
         genres: genres.length ? genres : ["Pornhub"],
-        rating: "",
+        rating: rating,
         synopsis: title
       },
       episodes: [
         {
-          id: vkey + "-ep-1",
+          id: (vkey || "ph") + "-ep-1",
           season: 1,
           number: 1,
           title: title,
