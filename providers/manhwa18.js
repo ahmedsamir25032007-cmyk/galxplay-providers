@@ -7,6 +7,27 @@ const DEFAULT_BASE_URL = "https://manhwa18.cc";
 const DEFAULT_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
+const MULTI_CATEGORIES = [
+  { id: "genre:drama", name: "Drama" },
+  { id: "genre:harem", name: "Harem" },
+  { id: "genre:action", name: "Action" },
+  { id: "genre:adult", name: "Adult" },
+  { id: "genre:adventure", name: "Adventure" },
+  { id: "genre:comedy", name: "Comedy" },
+  { id: "genre:doujinshi", name: "Doujinshi" },
+  { id: "genre:ecchi", name: "Ecchi" },
+  { id: "genre:family", name: "Family" },
+  { id: "genre:fantasy", name: "Fantasy" },
+  { id: "genre:historical", name: "Historical" },
+  { id: "genre:horror", name: "Horror" },
+  { id: "genre:isekai", name: "Isekai" },
+  { id: "genre:josei", name: "Josei" },
+  { id: "genre:magic", name: "Magic" },
+  { id: "genre:hentai", name: "Hentai" },
+  { id: "genre:bl", name: "BL" },
+  { id: "genre:gl", name: "GL" }
+];
+
 function stripTrailingSlash(url) {
   return String(url || "").trim().replace(/\/+$/, "");
 }
@@ -107,17 +128,53 @@ function parseManhwaItems(html, base) {
       url: url,
       posterUrl: poster,
       type: "SERIES",
-      quality: "18+"
+      quality: "MANHWA"
     });
   }
   return items;
+}
+
+function buildCategoryUrl(base, categoryId, page) {
+  const key = String(categoryId || "latest").trim().toLowerCase();
+  const p = Math.max(1, Number(page) || 1);
+  if (key === "trending") return base + "/webtoons/" + p + "?orderby=trending";
+  if (key === "views") return base + "/webtoons/" + p + "?orderby=views";
+  if (key === "completed") return p > 1 ? base + "/completed/" + p : base + "/completed";
+  if (key.indexOf("genre:") === 0) {
+    const slug = key.slice(6).trim();
+    return p > 1 ? base + "/webtoon-genre/" + slug + "/" + p : base + "/webtoon-genre/" + slug;
+  }
+  return p > 1 ? base + "/webtoons/" + p : base + "/webtoons";
+}
+
+function buildMultiCategoryCards(base, posterPool) {
+  return MULTI_CATEGORIES.map(function (c, idx) {
+    return {
+      id: c.id,
+      title: c.name,
+      url: base + "/galx-category/" + encodeURIComponent(c.id),
+      posterUrl: posterPool.length ? posterPool[idx % posterPool.length] : "",
+      type: "SERIES",
+      quality: "18+"
+    };
+  });
+}
+
+async function fetchCategoryItems(base, categoryId, page, maxItems) {
+  try {
+    const res = await httpGet(buildCategoryUrl(base, categoryId, page), base + "/");
+    const parsed = parseManhwaItems(res.body, base);
+    return maxItems ? parsed.slice(0, maxItems) : parsed;
+  } catch (e) {
+    return [];
+  }
 }
 
 const provider = {
   meta: {
     id: "manhwa18",
     name: "Manhwa18",
-    version: "1.0.0",
+    version: "1.1.0",
     baseUrl: DEFAULT_BASE_URL,
     nsfw: true,
     posterStyle: "portrait",
@@ -127,17 +184,60 @@ const provider = {
   async getHome(page) {
     const base = getBaseUrl();
     const p = Math.max(1, Number(page) || 1);
-    const latestUrl = p > 1 ? base + "/webtoons/" + p : base + "/webtoons";
-    const trendUrl = base + "/webtoons/" + p + "?orderby=trending";
-    const resList = await Promise.all([httpGet(latestUrl, base + "/"), httpGet(trendUrl, base + "/")]);
+    const defs = [
+      { title: "Latest 18+ Manhwa", id: "latest" },
+      { title: "Trending Now", id: "trending" },
+      { title: "Most Viewed", id: "views" },
+      { title: "Uncensored", id: "genre:uncensored" },
+      { title: "Romance", id: "genre:romance" },
+      { title: "Completed", id: "completed" }
+    ];
 
-    const latest = parseManhwaItems(resList[0].body, base);
-    const trending = parseManhwaItems(resList[1].body, base);
+    const b1 = await Promise.all(
+      defs.slice(0, 3).map(function (d) {
+        return fetchCategoryItems(base, d.id, p, 18);
+      })
+    );
+    const b2 = await Promise.all(
+      defs.slice(3).map(function (d) {
+        return fetchCategoryItems(base, d.id, p, 18);
+      })
+    );
+    const batches = b1.concat(b2);
 
     const sections = [];
-    if (latest.length) sections.push({ title: "Latest 18+ Manhwa", categoryId: "latest", items: latest });
-    if (trending.length) sections.push({ title: "Trending Now", categoryId: "trending", items: trending });
+    const posterPool = [];
+    for (let i = 0; i < defs.length; i++) {
+      const list = batches[i];
+      if (list && list.length) {
+        sections.push({ title: defs[i].title, categoryId: defs[i].id, items: list });
+        for (let j = 0; j < Math.min(4, list.length); j++) {
+          if (list[j].posterUrl && posterPool.indexOf(list[j].posterUrl) === -1) {
+            posterPool.push(list[j].posterUrl);
+          }
+        }
+      }
+    }
+
+    sections.push({
+      title: "Multi-Category",
+      categoryId: "multi_category",
+      items: buildMultiCategoryCards(base, posterPool)
+    });
     return { sections: sections };
+  },
+
+  async getCategory(categoryId, page) {
+    const base = getBaseUrl();
+    const key = String(categoryId || "latest").trim().toLowerCase();
+    const p = Math.max(1, Number(page) || 1);
+    if (key === "multi_category") {
+      if (p > 1) return { items: [] };
+      const sample = await fetchCategoryItems(base, "trending", 1, 20);
+      const pool = sample.map(function (x) { return x.posterUrl; }).filter(Boolean);
+      return { items: buildMultiCategoryCards(base, pool) };
+    }
+    return { items: await fetchCategoryItems(base, key, p, 0) };
   },
 
   async search(query, page) {

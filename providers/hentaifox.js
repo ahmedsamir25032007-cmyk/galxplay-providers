@@ -7,6 +7,25 @@ const DEFAULT_BASE_URL = "https://hentaifox.com";
 const DEFAULT_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
+const MULTI_CATEGORIES = [
+  { id: "q:full color", name: "Full Color" },
+  { id: "q:webtoon", name: "Webtoon" },
+  { id: "q:big breasts", name: "Big Breasts" },
+  { id: "q:schoolgirl", name: "Schoolgirl" },
+  { id: "q:harem", name: "Harem" },
+  { id: "q:cheating", name: "Cheating" },
+  { id: "q:stockings", name: "Stockings" },
+  { id: "q:teacher", name: "Teacher" },
+  { id: "q:glasses", name: "Glasses" },
+  { id: "q:ahegao", name: "Ahegao" },
+  { id: "q:yuri", name: "Yuri" },
+  { id: "q:femdom", name: "Femdom" },
+  { id: "q:paizuri", name: "Paizuri" },
+  { id: "q:romance", name: "Romance" },
+  { id: "q:netorare", name: "Netorare" },
+  { id: "q:sister", name: "Sister" }
+];
+
 function stripTrailingSlash(url) {
   return String(url || "").trim().replace(/\/+$/, "");
 }
@@ -73,6 +92,10 @@ async function httpGet(url, referer) {
   return parseHostResponse(raw, url);
 }
 
+function upgradeToHiResCover(url) {
+  return String(url || "").replace(/\/thumb\.(jpe?g|png|webp)(\?.*)?$/i, "/cover.$1$2");
+}
+
 function parseGalleries(html, base) {
   const items = [];
   const seen = {};
@@ -88,8 +111,8 @@ function parseGalleries(html, base) {
     let poster = "";
     const dsM = block.match(/data-src=["'](https?:\/\/[^"']+)["']/i);
     const srcM = block.match(/<img[^>]+src=["'](https?:\/\/[^"']+)["']/i);
-    if (dsM) poster = dsM[1];
-    else if (srcM) poster = srcM[1];
+    if (dsM) poster = upgradeToHiResCover(dsM[1]);
+    else if (srcM) poster = upgradeToHiResCover(srcM[1]);
 
     let title = "";
     const titleM = block.match(/<h2[^>]*class=["'][^"']*g_title[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i);
@@ -109,11 +132,56 @@ function parseGalleries(html, base) {
   return items;
 }
 
+function buildCategoryUrl(base, categoryId, page) {
+  const key = String(categoryId || "latest").trim();
+  const p = Math.max(1, Number(page) || 1);
+  if (key === "popular") return p > 1 ? base + "/popular/pag/" + p + "/" : base + "/popular/";
+  if (key.indexOf("cat:") === 0) {
+    const slug = key.slice(4).trim();
+    return p > 1 ? base + "/category/" + slug + "/pag/" + p + "/" : base + "/category/" + slug + "/";
+  }
+  if (key.indexOf("lang:") === 0) {
+    const slug = key.slice(5).trim();
+    return p > 1 ? base + "/language/" + slug + "/pag/" + p + "/" : base + "/language/" + slug + "/";
+  }
+  if (key.indexOf("tag:") === 0) {
+    const slug = key.slice(4).trim();
+    return p > 1 ? base + "/tag/" + slug + "/pag/" + p + "/" : base + "/tag/" + slug + "/";
+  }
+  if (key.indexOf("q:") === 0) {
+    const term = key.slice(2).trim();
+    return base + "/search/?q=" + encodeURIComponent(term) + (p > 1 ? "&page=" + p : "");
+  }
+  return p > 1 ? base + "/pag/" + p + "/" : base + "/";
+}
+
+function buildMultiCategoryCards(base, posterPool) {
+  return MULTI_CATEGORIES.map(function (c, idx) {
+    return {
+      id: c.id,
+      title: c.name,
+      url: base + "/galx-category/" + encodeURIComponent(c.id),
+      posterUrl: posterPool.length ? posterPool[idx % posterPool.length] : "",
+      type: "SERIES",
+      quality: "18+"
+    };
+  });
+}
+
+async function fetchCategoryItems(base, categoryId, page) {
+  try {
+    const res = await httpGet(buildCategoryUrl(base, categoryId, page), base + "/");
+    return parseGalleries(res.body, base);
+  } catch (e) {
+    return [];
+  }
+}
+
 const provider = {
   meta: {
     id: "hentaifox",
     name: "HentaiFox",
-    version: "1.0.0",
+    version: "1.1.0",
     baseUrl: DEFAULT_BASE_URL,
     nsfw: true,
     posterStyle: "portrait",
@@ -123,17 +191,55 @@ const provider = {
   async getHome(page) {
     const base = getBaseUrl();
     const p = Math.max(1, Number(page) || 1);
-    const latestUrl = p > 1 ? base + "/pag/" + p + "/" : base + "/";
-    const popUrl = p > 1 ? base + "/popular/pag/" + p + "/" : base + "/popular/";
+    const defs = [
+      { title: "Latest 18+ Releases", id: "latest" },
+      { title: "Popular Right Now", id: "popular" },
+      { title: "Manga", id: "cat:manga" },
+      { title: "Doujinshi", id: "cat:doujinshi" },
+      { title: "English Translated", id: "lang:english" },
+      { title: "Uncensored", id: "tag:uncensored" },
+      { title: "MILF", id: "tag:milf" }
+    ];
 
-    const resList = await Promise.all([httpGet(latestUrl, base + "/"), httpGet(popUrl, base + "/")]);
-    const latest = parseGalleries(resList[0].body, base);
-    const popular = parseGalleries(resList[1].body, base);
+    const batches = await Promise.all(
+      defs.map(function (d) {
+        return fetchCategoryItems(base, d.id, p);
+      })
+    );
 
     const sections = [];
-    if (latest.length) sections.push({ title: "Latest 18+ Doujin & Manga", categoryId: "latest", items: latest });
-    if (popular.length) sections.push({ title: "Popular Right Now", categoryId: "popular", items: popular });
+    const posterPool = [];
+    for (let i = 0; i < defs.length; i++) {
+      const list = batches[i];
+      if (list && list.length) {
+        sections.push({ title: defs[i].title, categoryId: defs[i].id, items: list });
+        for (let j = 0; j < Math.min(4, list.length); j++) {
+          if (list[j].posterUrl && posterPool.indexOf(list[j].posterUrl) === -1) {
+            posterPool.push(list[j].posterUrl);
+          }
+        }
+      }
+    }
+
+    sections.push({
+      title: "Multi-Category",
+      categoryId: "multi_category",
+      items: buildMultiCategoryCards(base, posterPool)
+    });
     return { sections: sections };
+  },
+
+  async getCategory(categoryId, page) {
+    const base = getBaseUrl();
+    const key = String(categoryId || "latest").trim();
+    const p = Math.max(1, Number(page) || 1);
+    if (key === "multi_category") {
+      if (p > 1) return { items: [] };
+      const sample = await fetchCategoryItems(base, "popular", 1);
+      const pool = sample.map(function (x) { return x.posterUrl; }).filter(Boolean);
+      return { items: buildMultiCategoryCards(base, pool) };
+    }
+    return { items: await fetchCategoryItems(base, key, p) };
   },
 
   async search(query, page) {
@@ -158,8 +264,8 @@ const provider = {
     let posterUrl = "";
     const covM = html.match(/<div[^>]*class=["'][^"']*cover[^"']*["'][^>]*>[\s\S]{0,400}?<img[^>]+(?:data-src|src)=["'](https?:\/\/[^"']+)["']/i);
     const ogM = html.match(/property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
-    if (covM) posterUrl = covM[1];
-    else if (ogM) posterUrl = ogM[1];
+    if (covM) posterUrl = upgradeToHiResCover(covM[1]);
+    else if (ogM) posterUrl = upgradeToHiResCover(ogM[1]);
 
     const genres = [];
     const tagRe = /href=["']\/tag\/[^"']+["'][^>]*>([\s\S]*?)<\/a>/gi;

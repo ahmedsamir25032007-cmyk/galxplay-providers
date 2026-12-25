@@ -1,11 +1,30 @@
 /**
- * GalxPlay Manga Provider: MangaPill (SFW Manga & Manhwa)
+ * GalxPlay Manga Provider: MangaPill (SFW Manga)
  * Source: https://mangapill.com
  */
 
 const DEFAULT_BASE_URL = "https://mangapill.com";
 const DEFAULT_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+
+const MULTI_CATEGORIES = [
+  { id: "genre:Adventure", name: "Adventure" },
+  { id: "genre:Drama", name: "Drama" },
+  { id: "genre:Horror", name: "Horror" },
+  { id: "genre:Mystery", name: "Mystery" },
+  { id: "genre:Psychological", name: "Psychological" },
+  { id: "genre:Sci-Fi", name: "Sci-Fi" },
+  { id: "genre:Seinen", name: "Seinen" },
+  { id: "genre:Shounen", name: "Shounen" },
+  { id: "genre:Slice of Life", name: "Slice of Life" },
+  { id: "genre:Sports", name: "Sports" },
+  { id: "genre:Supernatural", name: "Supernatural" },
+  { id: "genre:Thriller", name: "Thriller" },
+  { id: "genre:Martial Arts", name: "Martial Arts" },
+  { id: "genre:Historical", name: "Historical" },
+  { id: "genre:School", name: "School" },
+  { id: "genre:Mecha", name: "Mecha" }
+];
 
 function stripTrailingSlash(url) {
   return String(url || "").trim().replace(/\/+$/, "");
@@ -82,45 +101,77 @@ async function httpGet(url, referer) {
   return parseHostResponse(raw, url);
 }
 
+/**
+ * Exact ID-bound parser: maps every /i/{id}.webp poster directly to its manga ID,
+ * and strictly bounds title/type windows between consecutive manga links so covers NEVER shift.
+ */
 function parseMangaCards(html, base) {
-  const items = [];
-  const seen = {};
   const str = String(html || "");
+  const posterById = {};
+  const idImgRe = /(?:data-src|src)=["'](https?:\/\/[^"']+\/i\/(\d+)\.[a-z0-9]+(?:\?[^"']*)?)["']/gi;
+  let im;
+  while ((im = idImgRe.exec(str)) !== null) {
+    if (!posterById[im[2]]) posterById[im[2]] = im[1];
+  }
+
+  const matches = [];
   const linkRe = /href=["'](\/manga\/(\d+)\/([^"'?#]+))["']/gi;
   let m;
   while ((m = linkRe.exec(str)) !== null) {
-    const relPath = m[1];
-    const id = m[2];
-    const slug = m[3];
-    if (seen[id]) continue;
-    seen[id] = true;
+    matches.push({ index: m.index, relPath: m[1], id: m[2], slug: m[3] });
+  }
 
-    const start = Math.max(0, m.index - 220);
-    const end = Math.min(str.length, m.index + 1500);
-    const win = str.slice(start, end);
+  const items = [];
+  const seen = {};
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    if (seen[cur.id]) continue;
+    seen[cur.id] = true;
 
-    let poster = "";
-    const dsM = win.match(/data-src=["'](https?:\/\/[^"']+)["']/i);
-    const srcM = win.match(/<img[^>]+src=["'](https?:\/\/[^"']+)["']/i);
-    if (dsM) poster = dsM[1];
-    else if (srcM) poster = srcM[1];
+    // Find next DIFFERENT manga link boundary so we never bleed into the neighbor card
+    let nextDiffIdx = str.length;
+    for (let k = i + 1; k < matches.length; k++) {
+      if (matches[k].id !== cur.id) {
+        nextDiffIdx = matches[k].index;
+        break;
+      }
+    }
+    let prevDiffIdx = 0;
+    for (let k = i - 1; k >= 0; k--) {
+      if (matches[k].id !== cur.id) {
+        prevDiffIdx = matches[k].index;
+        break;
+      }
+    }
+
+    const fwdWin = str.slice(cur.index, Math.min(nextDiffIdx, cur.index + 1400));
+    const backWin = str.slice(Math.max(prevDiffIdx, cur.index - 700), cur.index + 250);
+
+    let poster = posterById[cur.id] || "";
+    if (!poster) {
+      const dsFwd = fwdWin.match(/data-src=["'](https?:\/\/[^"']+)["']/i);
+      const dsBack = backWin.match(/data-src=["'](https?:\/\/[^"']+)["']/i);
+      if (dsFwd) poster = dsFwd[1];
+      else if (dsBack) poster = dsBack[1];
+    }
 
     let title = "";
-    const titleDivM = win.match(/class=["'][^"']*line-clamp-2[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+    const titleDivM = fwdWin.match(/class=["'][^"']*line-clamp-2[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
     if (titleDivM) title = stripTags(titleDivM[1]);
     if (!title) {
-      const altM = win.match(/alt=["']([^"']+)["']/i);
+      const altM = fwdWin.match(/alt=["']([^"']+)["']/i);
       if (altM) title = decodeHtml(altM[1]).trim();
     }
-    if (!title) title = slugToTitle(slug);
+    if (!title) title = slugToTitle(cur.slug);
 
     const typeM =
-      win.match(/bg-purple-500[^>]*>\s*(manhwa|manhua|manga|novel|one-shot)\s*</i) ||
-      win.match(/>\s*(manhwa|manhua|one-shot|novel|manga)\s*</i);
+      fwdWin.match(/bg-purple-500[^>]*>\s*(manhwa|manhua|manga|novel|one-shot)\s*</i) ||
+      fwdWin.match(/>\s*(manhwa|manhua|one-shot|novel|manga)\s*</i);
+
     items.push({
-      id: id,
+      id: cur.id,
       title: title,
-      url: toAbsoluteUrl(base, relPath),
+      url: toAbsoluteUrl(base, cur.relPath),
       posterUrl: poster,
       type: "SERIES",
       quality: typeM ? typeM[1].toUpperCase() : "MANGA"
@@ -129,11 +180,48 @@ function parseMangaCards(html, base) {
   return items;
 }
 
+function buildCategoryUrl(base, categoryId, page) {
+  const key = String(categoryId || "recent").trim();
+  const p = Math.max(1, Number(page) || 1);
+  if (key === "recent") return p === 1 ? base + "/" : base + "/search?page=" + p;
+  if (key === "new") return p === 1 ? base + "/mangas/new" : base + "/search?page=" + p;
+  if (key === "publishing") return base + "/search?status=publishing&page=" + p;
+  if (key === "completed") return base + "/search?status=finished&page=" + p;
+  if (key.indexOf("genre:") === 0) {
+    const g = key.slice(6).trim();
+    return base + "/search?genre=" + encodeURIComponent(g) + "&page=" + p;
+  }
+  return base + "/search?page=" + p;
+}
+
+function buildMultiCategoryCards(base, posterPool) {
+  return MULTI_CATEGORIES.map(function (c, idx) {
+    return {
+      id: c.id,
+      title: c.name,
+      url: base + "/galx-category/" + encodeURIComponent(c.id),
+      posterUrl: posterPool.length ? posterPool[idx % posterPool.length] : "",
+      type: "SERIES",
+      quality: "GENRE"
+    };
+  });
+}
+
+async function fetchCategoryItems(base, categoryId, page, maxItems) {
+  try {
+    const res = await httpGet(buildCategoryUrl(base, categoryId, page), base + "/");
+    const parsed = parseMangaCards(res.body, base);
+    return maxItems ? parsed.slice(0, maxItems) : parsed;
+  } catch (e) {
+    return [];
+  }
+}
+
 const provider = {
   meta: {
     id: "mangapill",
     name: "MangaPill",
-    version: "1.0.1",
+    version: "1.1.0",
     baseUrl: DEFAULT_BASE_URL,
     nsfw: false,
     posterStyle: "portrait",
@@ -143,21 +231,56 @@ const provider = {
   async getHome(page) {
     const base = getBaseUrl();
     const p = Math.max(1, Number(page) || 1);
-    const resList = await Promise.all([
-      httpGet(base + "/", base + "/"),
-      httpGet(base + "/mangas/new", base + "/"),
-      httpGet(base + "/search?status=publishing&page=" + p, base + "/")
-    ]);
+    const defs = [
+      { title: "Featured & Recent", id: "recent" },
+      { title: "New Additions", id: "new" },
+      { title: "Publishing Now", id: "publishing" },
+      { title: "Action", id: "genre:Action" },
+      { title: "Fantasy", id: "genre:Fantasy" },
+      { title: "Romance", id: "genre:Romance" },
+      { title: "Comedy", id: "genre:Comedy" },
+      { title: "Completed Manga", id: "completed" }
+    ];
 
-    const latest = parseMangaCards(resList[0].body, base).slice(0, 24);
-    const newest = parseMangaCards(resList[1].body, base).slice(0, 24);
-    const ongoing = parseMangaCards(resList[2].body, base).slice(0, 24);
+    const batches = await Promise.all(
+      defs.map(function (d) {
+        return fetchCategoryItems(base, d.id, p, 18);
+      })
+    );
 
     const sections = [];
-    if (latest.length) sections.push({ title: "Featured & Recent", categoryId: "recent", items: latest });
-    if (newest.length) sections.push({ title: "New Additions", categoryId: "new", items: newest });
-    if (ongoing.length) sections.push({ title: "Publishing Now", categoryId: "publishing", items: ongoing });
+    const posterPool = [];
+    for (let i = 0; i < defs.length; i++) {
+      const list = batches[i];
+      if (list && list.length) {
+        sections.push({ title: defs[i].title, categoryId: defs[i].id, items: list });
+        for (let j = 0; j < Math.min(4, list.length); j++) {
+          if (list[j].posterUrl && posterPool.indexOf(list[j].posterUrl) === -1) {
+            posterPool.push(list[j].posterUrl);
+          }
+        }
+      }
+    }
+
+    sections.push({
+      title: "Multi-Category",
+      categoryId: "multi_category",
+      items: buildMultiCategoryCards(base, posterPool)
+    });
     return { sections: sections };
+  },
+
+  async getCategory(categoryId, page) {
+    const base = getBaseUrl();
+    const key = String(categoryId || "recent").trim();
+    const p = Math.max(1, Number(page) || 1);
+    if (key === "multi_category") {
+      if (p > 1) return { items: [] };
+      const sample = await fetchCategoryItems(base, "recent", 1, 20);
+      const pool = sample.map(function (x) { return x.posterUrl; }).filter(Boolean);
+      return { items: buildMultiCategoryCards(base, pool) };
+    }
+    return { items: await fetchCategoryItems(base, key, p, 0) };
   },
 
   async search(query, page) {

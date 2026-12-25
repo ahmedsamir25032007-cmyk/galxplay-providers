@@ -7,6 +7,27 @@ const DEFAULT_BASE_URL = "https://weebcentral.com";
 const DEFAULT_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
+const MULTI_CATEGORIES = [
+  { id: "manhwa", name: "Manhwa" },
+  { id: "manhua", name: "Manhua" },
+  { id: "tag:Isekai", name: "Isekai" },
+  { id: "tag:Martial Arts", name: "Martial Arts" },
+  { id: "tag:Adventure", name: "Adventure" },
+  { id: "tag:Comedy", name: "Comedy" },
+  { id: "tag:Drama", name: "Drama" },
+  { id: "tag:Horror", name: "Horror" },
+  { id: "tag:Mystery", name: "Mystery" },
+  { id: "tag:Psychological", name: "Psychological" },
+  { id: "tag:Sci-fi", name: "Sci-Fi" },
+  { id: "tag:Seinen", name: "Seinen" },
+  { id: "tag:Shounen", name: "Shounen" },
+  { id: "tag:Slice of Life", name: "Slice of Life" },
+  { id: "tag:Sports", name: "Sports" },
+  { id: "tag:Supernatural", name: "Supernatural" },
+  { id: "tag:Historical", name: "Historical" },
+  { id: "oneshot", name: "One-Shot" }
+];
+
 function stripTrailingSlash(url) {
   return String(url || "").trim().replace(/\/+$/, "");
 }
@@ -128,11 +149,54 @@ function parseSearchArticles(html, base) {
   return items;
 }
 
+function buildBrowseUrl(base, categoryId, page, limit) {
+  const key = String(categoryId || "popular").trim();
+  const p = Math.max(1, Number(page) || 1);
+  const lim = Math.max(8, Number(limit) || 24);
+  const offset = (p - 1) * lim;
+  const common = "&order=Descending&official=Any&anime=Any&adult=False&display_mode=Full+Display&limit=" + lim + "&offset=" + offset;
+
+  if (key === "latest") return base + "/search/data?sort=Latest+Updates" + common;
+  if (key === "manhwa") return base + "/search/data?included_type=Manhwa&sort=Popularity" + common;
+  if (key === "manga") return base + "/search/data?included_type=Manga&sort=Popularity" + common;
+  if (key === "manhua") return base + "/search/data?included_type=Manhua&sort=Popularity" + common;
+  if (key === "oneshot") return base + "/search/data?included_type=One-shot&sort=Popularity" + common;
+  if (key === "completed") return base + "/search/data?included_status=Complete&sort=Popularity" + common;
+  if (key === "ongoing") return base + "/search/data?included_status=Ongoing&sort=Popularity" + common;
+  if (key.indexOf("tag:") === 0) {
+    const tag = key.slice(4).trim();
+    return base + "/search/data?included_tag=" + encodeURIComponent(tag) + "&sort=Popularity" + common;
+  }
+  return base + "/search/data?sort=Popularity" + common;
+}
+
+function buildMultiCategoryCards(base, posterPool) {
+  return MULTI_CATEGORIES.map(function (c, idx) {
+    return {
+      id: c.id,
+      title: c.name,
+      url: base + "/galx-category/" + encodeURIComponent(c.id),
+      posterUrl: posterPool.length ? posterPool[idx % posterPool.length] : "",
+      type: "SERIES",
+      quality: "GENRE"
+    };
+  });
+}
+
+async function fetchCategoryItems(base, categoryId, page, limit) {
+  try {
+    const res = await httpGet(buildBrowseUrl(base, categoryId, page, limit), base + "/");
+    return parseSearchArticles(res.body, base);
+  } catch (e) {
+    return [];
+  }
+}
+
 const provider = {
   meta: {
     id: "weebcentral",
     name: "WeebCentral",
-    version: "1.0.1",
+    version: "1.1.0",
     baseUrl: DEFAULT_BASE_URL,
     nsfw: false,
     posterStyle: "portrait",
@@ -142,28 +206,56 @@ const provider = {
   async getHome(page) {
     const base = getBaseUrl();
     const p = Math.max(1, Number(page) || 1);
-    const offset = (p - 1) * 20;
-    const popUrl =
-      base +
-      "/search/data?sort=Popularity&order=Descending&official=Any&anime=Any&adult=False&display_mode=Full+Display&limit=20&offset=" +
-      offset;
-    const latestUrl =
-      base +
-      "/search/data?sort=Latest+Updates&order=Descending&official=Any&anime=Any&adult=False&display_mode=Full+Display&limit=20&offset=" +
-      offset;
+    const defs = [
+      { title: "Popular Manga & Manhwa", id: "popular" },
+      { title: "Latest Updates", id: "latest" },
+      { title: "Top Manhwa", id: "manhwa" },
+      { title: "Top Manga", id: "manga" },
+      { title: "Action Hits", id: "tag:Action" },
+      { title: "Fantasy Worlds", id: "tag:Fantasy" },
+      { title: "Romance", id: "tag:Romance" },
+      { title: "Completed Classics", id: "completed" }
+    ];
 
-    const results = await Promise.all([httpGet(popUrl, base + "/"), httpGet(latestUrl, base + "/")]);
-    const popItems = parseSearchArticles(results[0].body, base);
-    const latestItems = parseSearchArticles(results[1].body, base);
+    const batches = await Promise.all(
+      defs.map(function (d) {
+        return fetchCategoryItems(base, d.id, p, 16);
+      })
+    );
 
     const sections = [];
-    if (popItems.length) {
-      sections.push({ title: "Popular Manga & Manhwa", categoryId: "popular", items: popItems });
+    const posterPool = [];
+    for (let i = 0; i < defs.length; i++) {
+      const list = batches[i];
+      if (list && list.length) {
+        sections.push({ title: defs[i].title, categoryId: defs[i].id, items: list });
+        for (let j = 0; j < Math.min(4, list.length); j++) {
+          if (list[j].posterUrl && posterPool.indexOf(list[j].posterUrl) === -1) {
+            posterPool.push(list[j].posterUrl);
+          }
+        }
+      }
     }
-    if (latestItems.length) {
-      sections.push({ title: "Latest Updates", categoryId: "latest", items: latestItems });
-    }
+
+    sections.push({
+      title: "Multi-Category",
+      categoryId: "multi_category",
+      items: buildMultiCategoryCards(base, posterPool)
+    });
     return { sections: sections };
+  },
+
+  async getCategory(categoryId, page) {
+    const base = getBaseUrl();
+    const key = String(categoryId || "popular").trim();
+    const p = Math.max(1, Number(page) || 1);
+    if (key === "multi_category") {
+      if (p > 1) return { items: [] };
+      const sample = await fetchCategoryItems(base, "popular", 1, 20);
+      const pool = sample.map(function (x) { return x.posterUrl; }).filter(Boolean);
+      return { items: buildMultiCategoryCards(base, pool) };
+    }
+    return { items: await fetchCategoryItems(base, key, p, 24) };
   },
 
   async search(query, page) {
