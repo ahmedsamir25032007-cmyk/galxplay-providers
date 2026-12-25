@@ -8,6 +8,11 @@ const DEFAULT_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
 const MULTI_CATEGORIES = [
+  { id: "views", name: "Most Viewed" },
+  { id: "genre:harem", name: "Harem" },
+  { id: "genre:drama", name: "Drama" },
+  { id: "genre:uncensored", name: "Uncensored" },
+  { id: "genre:romance", name: "Romance" },
   { id: "genre:action", name: "Action" },
   { id: "genre:adult", name: "Adult" },
   { id: "genre:adventure", name: "Adventure" },
@@ -172,7 +177,7 @@ const provider = {
   meta: {
     id: "manhwa18",
     name: "Manhwa18",
-    version: "1.1.1",
+    version: "1.1.2",
     baseUrl: DEFAULT_BASE_URL,
     nsfw: true,
     posterStyle: "portrait",
@@ -184,25 +189,14 @@ const provider = {
     const p = Math.max(1, Number(page) || 1);
     const defs = [
       { title: "Latest 18+ Manhwa", id: "latest" },
-      { title: "Trending Now", id: "trending" },
-      { title: "Most Viewed", id: "views" },
-      { title: "Uncensored", id: "genre:uncensored" },
-      { title: "Romance", id: "genre:romance" },
-      { title: "Harem", id: "genre:harem" },
-      { title: "Drama", id: "genre:drama" }
+      { title: "Trending Now", id: "trending" }
     ];
 
-    const b1 = await Promise.all(
-      defs.slice(0, 4).map(function (d) {
+    const batches = await Promise.all(
+      defs.map(function (d) {
         return fetchCategoryItems(base, d.id, p, 18);
       })
     );
-    const b2 = await Promise.all(
-      defs.slice(4).map(function (d) {
-        return fetchCategoryItems(base, d.id, p, 18);
-      })
-    );
-    const batches = b1.concat(b2);
 
     const sections = [];
     const posterPool = [];
