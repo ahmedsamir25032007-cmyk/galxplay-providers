@@ -1,0 +1,50 @@
+name: Check & Auto-Update Provider Domains
+
+on:
+  schedule:
+    - cron: "0 */12 * * *"
+  workflow_dispatch:
+    inputs:
+      auto_apply:
+        description: "Automatically apply safe redirects/fallbacks"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run domain health check
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.auto_apply }}" = "false" ]; then
+            node scripts/check-urls.js
+          else
+            node scripts/check-urls.js --apply
+          fi
+
+      - name: Verify all provider scripts syntax
+        run: |
+          for f in providers/*.js; do
+            node --check "$f"
+          done
+
+      - name: Commit & push verified updates
+        run: |
+          if git diff --quiet; then
+            echo "No domain changes detected."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add urls.json providers/ repo.json
+            git commit -m "Auto-update verified provider domains [skip ci]"
+            git push
+          fi

@@ -1,0 +1,42 @@
+name: Sync Domains from urls.json
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "urls.json"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Sync urls.json into provider scripts
+        run: node scripts/sync-domains.js
+
+      - name: Verify all provider scripts syntax
+        run: |
+          for f in providers/*.js; do
+            node --check "$f"
+          done
+
+      - name: Commit & push synced providers
+        run: |
+          if git diff --quiet; then
+            echo "Everything already synced."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add providers/ repo.json urls.json
+            git commit -m "Auto-sync provider domains from urls.json [skip ci]"
+            git push
+          fi

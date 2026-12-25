@@ -1,0 +1,118 @@
+{
+  "pvrplay": {
+    "name": "PvrPlay",
+    "file": "providers/pvrplay.js",
+    "url": "https://ghar-baithe-free-movies-dekho-bina-rukawat-pvrplay-hd.pvrplay.fun",
+    "hostHint": "pvrplay",
+    "autoUpdate": true,
+    "fallbacks": []
+  },
+  "movieboxwatch": {
+    "name": "MovieBox",
+    "file": "providers/movieboxwatch.js",
+    "url": "https://movieboxwatch.com",
+    "hostHint": "moviebox",
+    "autoUpdate": true,
+    "fallbacks": []
+  },
+  "moviesdrive": {
+    "name": "MoviesDrive",
+    "file": "providers/moviesdrive.js",
+    "url": "https://new7.moviesdrive.cyou",
+    "hostHint": "moviesdrive",
+    "autoUpdate": true,
+    "fallbacks": [
+      "https://new7.moviesdrive.cyou"
+    ]
+  },
+  "4khdhub": {
+    "name": "4KHDHub",
+    "file": "providers/4khdhub.js",
+    "url": "https://4khdhub.lol",
+    "hostHint": "4khdhub",
+    "autoUpdate": true,
+    "fallbacks": []
+  },
+  "anikoto": {
+    "name": "Anikoto",
+    "file": "providers/anikoto.js",
+    "url": "https://anikototv.bz",
+    "hostHint": "anikoto",
+    "autoUpdate": true,
+    "fallbacks": [
+      "https://anikototv.to"
+    ]
+  },
+  "animesalt": {
+    "name": "AnimeSalt",
+    "file": "providers/animesalt.js",
+    "url": "https://animesalt.in",
+    "hostHint": "animesalt",
+    "autoUpdate": true,
+    "fallbacks": []
+  },
+  "anidream": {
+    "name": "AniDream",
+    "file": "providers/anidream.js",
+    "url": "https://anidream.to",
+    "hostHint": "anidream",
+    "autoUpdate": true,
+    "fallbacks": []
+  },
+  "rareanimes": {
+    "name": "RareAnimes",
+    "file": "providers/rareanimes.js",
+    "url": "https://www.rareanimes.foo",
+    "hostHint": "rareanimes",
+    "autoUpdate": true,
+    "fallbacks": []
+  },
+  "missav": {
+    "name": "MissAV",
+    "file": "providers/missav.js",
+    "url": "https://missav.live",
+    "hostHint": "missav",
+    "autoUpdate": true,
+    "fallbacks": []
+  },
+  "hentaimama": {
+    "name": "HentaiMama",
+    "file": "providers/hentaimama.js",
+    "url": "https://hentaimama.io",
+    "hostHint": "hentaimama",
+    "autoUpdate": true,
+    "fallbacks": []
+  },
+  "hentaihaven": {
+    "name": "HentaiHaven",
+    "file": "providers/hentaihaven.js",
+    "url": "https://hentaihaven.xxx",
+    "hostHint": "hentaihaven",
+    "autoUpdate": true,
+    "fallbacks": []
+  },
+  "pornhub": {
+    "name": "Pornhub",
+    "file": "providers/pornhub.js",
+    "url": "https://www.pornhub.org",
+    "hostHint": "pornhub",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "xhamster": {
+    "name": "xHamster",
+    "file": "providers/xhamster.js",
+    "url": "https://xhamster.com",
+    "hostHint": "xhamster",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "eporner": {
+    "name": "Eporner",
+    "file": "providers/eporner.js",
+    "url": "https://www.eporner.com",
+    "hostHint": "eporner",
+    "autoUpdate": false,
+    "fallbacks": []
+  }
+}

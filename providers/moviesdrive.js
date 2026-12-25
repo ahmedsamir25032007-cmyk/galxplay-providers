@@ -1,4 +1,4 @@
-const DEFAULT_BASE_URL = "https://new6.moviesdrive.cyou";
+const DEFAULT_BASE_URL = "https://new7.moviesdrive.cyou";
 const DEFAULT_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
 function stripTrailingSlash(url) {
@@ -523,7 +523,7 @@ const provider = {
   meta: {
     id: "moviesdrive",
     name: "MoviesDrive",
-    version: "1.0.1",
+    version: "1.0.2",
     baseUrl: DEFAULT_BASE_URL
   },
 
