@@ -8,8 +8,6 @@ const DEFAULT_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
 const MULTI_CATEGORIES = [
-  { id: "genre:drama", name: "Drama" },
-  { id: "genre:harem", name: "Harem" },
   { id: "genre:action", name: "Action" },
   { id: "genre:adult", name: "Adult" },
   { id: "genre:adventure", name: "Adventure" },
@@ -139,7 +137,7 @@ function buildCategoryUrl(base, categoryId, page) {
   const p = Math.max(1, Number(page) || 1);
   if (key === "trending") return base + "/webtoons/" + p + "?orderby=trending";
   if (key === "views") return base + "/webtoons/" + p + "?orderby=views";
-  if (key === "completed") return p > 1 ? base + "/completed/" + p : base + "/completed";
+  if (key === "completed") return base + "/webtoons/" + p + "?orderby=views";
   if (key.indexOf("genre:") === 0) {
     const slug = key.slice(6).trim();
     return p > 1 ? base + "/webtoon-genre/" + slug + "/" + p : base + "/webtoon-genre/" + slug;
@@ -174,7 +172,7 @@ const provider = {
   meta: {
     id: "manhwa18",
     name: "Manhwa18",
-    version: "1.1.0",
+    version: "1.1.1",
     baseUrl: DEFAULT_BASE_URL,
     nsfw: true,
     posterStyle: "portrait",
@@ -190,16 +188,17 @@ const provider = {
       { title: "Most Viewed", id: "views" },
       { title: "Uncensored", id: "genre:uncensored" },
       { title: "Romance", id: "genre:romance" },
-      { title: "Completed", id: "completed" }
+      { title: "Harem", id: "genre:harem" },
+      { title: "Drama", id: "genre:drama" }
     ];
 
     const b1 = await Promise.all(
-      defs.slice(0, 3).map(function (d) {
+      defs.slice(0, 4).map(function (d) {
         return fetchCategoryItems(base, d.id, p, 18);
       })
     );
     const b2 = await Promise.all(
-      defs.slice(3).map(function (d) {
+      defs.slice(4).map(function (d) {
         return fetchCategoryItems(base, d.id, p, 18);
       })
     );
