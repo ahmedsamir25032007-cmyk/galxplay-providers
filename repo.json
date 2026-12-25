@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.9.2",
+  "version": "1.10.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -128,6 +128,14 @@
       "id": "hentaifox",
       "name": "HentaiFox",
       "url": "providers/hentaifox.js",
+      "nsfw": true,
+      "posterStyle": "portrait",
+      "contentType": "manga"
+    },
+    {
+      "id": "hentai20",
+      "name": "Hentai20",
+      "url": "providers/hentai20.js",
       "nsfw": true,
       "posterStyle": "portrait",
       "contentType": "manga"
