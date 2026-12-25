@@ -1,8 +1,8 @@
 /**
- * GalxPlay Provider: Eporner (18+ · 4K / Direct MP4)
- * Source: https://www.eporner.com (Official JSON v2 API + XHR Direct MP4s)
- * Features: Latest Release, Top Rated (All Time), Most Watched (Week/Month/All Time),
- * 36-Category Multi-Category Hub, Indian/MILF/4K rows, Search, and Multi-Quality Direct MP4 streams.
+ * GalxPlay Provider: Eporner (18+ · Adaptive HLS + 4K Direct MP4)
+ * Source: https://www.eporner.com
+ * v1.1.0: Adaptive HLS prioritized first for instant playback, Direct MP4 fallbacks,
+ * batched lighter home requests.
  */
 
 const DEFAULT_BASE_URL = "https://www.eporner.com";
@@ -107,7 +107,7 @@ function mapVideo(v) {
     backdropUrl: poster,
     type: "MOVIE",
     year: yearM ? yearM[1] : "",
-    quality: "HD MP4" + (dur ? " · " + dur : ""),
+    quality: "HD · HLS" + (dur ? " · " + dur : ""),
     rating: v.rate ? String(v.rate) : "",
     languages: ["English"]
   };
@@ -115,7 +115,7 @@ function mapVideo(v) {
 
 async function apiSearch(query, order, page, perPage) {
   const p = Math.max(1, Number(page) || 1);
-  const limit = Math.max(1, Number(perPage) || 30);
+  const limit = Math.max(1, Number(perPage) || 24);
   let url =
     API_BASE +
     "/search/?per_page=" +
@@ -169,14 +169,16 @@ const provider = {
   meta: {
     id: "eporner",
     name: "Eporner",
-    version: "1.0.0",
-    baseUrl: DEFAULT_BASE_URL
+    version: "1.1.0",
+    baseUrl: DEFAULT_BASE_URL,
+    nsfw: true,
+    posterStyle: "landscape"
   },
 
   async getHome(page) {
     const p = Math.max(1, Number(page) || 1);
     if (p > 1) {
-      const items = await apiSearch("", "latest", p, 30);
+      const items = await apiSearch("", "latest", p, 24);
       return {
         sections: items.length
           ? [{ title: "Latest Release — Page " + p, categoryId: "latest_release", items: items }]
@@ -184,27 +186,38 @@ const provider = {
       };
     }
 
-    const keys = [
+    const wave1Keys = [
       "latest_release",
       "top_rated_all",
       "most_watched_week",
       "most_watched_month",
-      "longest_videos",
+      "longest_videos"
+    ];
+    const wave2Keys = [
       "most_watched_all",
       "cat_indian",
       "cat_milf",
       "cat_4k"
     ];
 
-    const settled = await Promise.all(
-      keys.map(function (k) {
+    const w1 = await Promise.all(
+      wave1Keys.map(function (k) {
         const cfg = SORT_ROUTES[k];
-        return apiSearch(cfg.query || "", cfg.order, 1, 24).catch(function () { return []; });
+        return apiSearch(cfg.query || "", cfg.order, 1, 18).catch(function () { return []; });
+      })
+    );
+    const w2 = await Promise.all(
+      wave2Keys.map(function (k) {
+        const cfg = SORT_ROUTES[k];
+        return apiSearch(cfg.query || "", cfg.order, 1, 18).catch(function () { return []; });
       })
     );
 
+    const allKeys = wave1Keys.concat(wave2Keys);
+    const settled = w1.concat(w2);
+
     const fallbackPosters = [];
-    for (let i = 0; i < keys.length; i++) {
+    for (let i = 0; i < allKeys.length; i++) {
       const list = settled[i] || [];
       for (let j = 0; j < list.length && fallbackPosters.length < 40; j++) {
         if (list[j].posterUrl) fallbackPosters.push(list[j].posterUrl);
@@ -213,7 +226,7 @@ const provider = {
 
     const sections = [];
     for (let i = 0; i < 6; i++) {
-      const k = keys[i];
+      const k = allKeys[i];
       const items = settled[i] || [];
       if (items.length) {
         sections.push({ title: SORT_ROUTES[k].title, categoryId: k, items: items });
@@ -226,8 +239,8 @@ const provider = {
       items: buildMultiCategoryCards(fallbackPosters)
     });
 
-    for (let i = 6; i < keys.length; i++) {
-      const k = keys[i];
+    for (let i = 6; i < allKeys.length; i++) {
+      const k = allKeys[i];
       const items = settled[i] || [];
       if (items.length) {
         sections.push({ title: SORT_ROUTES[k].title, categoryId: k, items: items });
@@ -247,16 +260,16 @@ const provider = {
       return { items: buildMultiCategoryCards(pool) };
     }
     const cfg = SORT_ROUTES[key];
-    if (cfg) return { items: await apiSearch(cfg.query || "", cfg.order, p, 30) };
+    if (cfg) return { items: await apiSearch(cfg.query || "", cfg.order, p, 24) };
     const mc = MULTI_CATEGORIES.find(function (x) { return x.id === key; });
-    if (mc) return { items: await apiSearch(mc.query, "most-popular", p, 30) };
-    return { items: await apiSearch("", "latest", p, 30) };
+    if (mc) return { items: await apiSearch(mc.query, "most-popular", p, 24) };
+    return { items: await apiSearch("", "latest", p, 24) };
   },
 
   async search(query, page) {
     const q = String(query || "").trim();
     if (!q) return { items: [] };
-    return { items: await apiSearch(q, "most-popular", page, 30) };
+    return { items: await apiSearch(q, "most-popular", page, 24) };
   },
 
   async getDetails(url) {
@@ -302,11 +315,11 @@ const provider = {
           backdropUrl: poster,
           type: "SERIES",
           year: "",
-          quality: "4K / HD MP4",
+          quality: "4K / HD · HLS",
           languages: ["Multi"],
           genres: [cat.name, "Eporner"],
           rating: "",
-          synopsis: "Tap any video below to stream or fast-download direct MP4 from Eporner " + cat.name + " category."
+          synopsis: "Tap any video below to stream in Adaptive HLS or download Direct MP4 from Eporner " + cat.name + " category."
         },
         episodes: episodes
       };
@@ -335,7 +348,7 @@ const provider = {
         backdropUrl: posterUrl,
         type: "MOVIE",
         year: mapped ? mapped.year : "",
-        quality: mapped ? mapped.quality : "HD MP4",
+        quality: mapped ? mapped.quality : "HD · HLS",
         languages: ["English"],
         genres: genres,
         rating: mapped ? mapped.rating : "",
@@ -372,18 +385,36 @@ const provider = {
       encodeURIComponent(vidM[1]) +
       "?hash=" +
       encodeURIComponent(b36) +
-      "&domain=www.eporner.com&fallback=false&embed=true&supportedFormats=dash,mp4";
+      "&domain=www.eporner.com&fallback=false&embed=true&supportedFormats=hls,mp4";
 
     const xj = await fetchJson(xhrUrl, targetUrl);
-    const mp4s = xj && xj.sources && xj.sources.mp4 ? xj.sources.mp4 : {};
     const streams = [];
-    const keys = Object.keys(mp4s);
 
+    // 1. Adaptive HLS first for instant start & smooth seeking
+    const hlsSrc = xj && xj.sources && xj.sources.hls && xj.sources.hls.auto && xj.sources.hls.auto.src;
+    if (hlsSrc) {
+      streams.push({
+        url: String(hlsSrc),
+        quality: "Auto (Adaptive HLS · Fast)",
+        isHls: true,
+        headers: {
+          Referer: targetUrl,
+          "User-Agent": DEFAULT_UA
+        },
+        audioLanguages: ["English"],
+        subtitles: []
+      });
+    }
+
+    // 2. Direct MP4 options (great for downloads & manual selection)
+    const mp4s = xj && xj.sources && xj.sources.mp4 ? xj.sources.mp4 : {};
+    const mp4Streams = [];
+    const keys = Object.keys(mp4s);
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       const entry = mp4s[k];
       if (!entry || !entry.src) continue;
-      streams.push({
+      mp4Streams.push({
         url: String(entry.src),
         quality: k + " · Direct MP4",
         isHls: false,
@@ -395,12 +426,11 @@ const provider = {
         subtitles: []
       });
     }
-
-    streams.sort(function (a, b) {
+    mp4Streams.sort(function (a, b) {
       return qualityScore(b.quality) - qualityScore(a.quality);
     });
 
-    return { streams: streams };
+    return { streams: streams.concat(mp4Streams) };
   }
 };
 

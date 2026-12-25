@@ -1,76 +1,104 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "providers": [
     {
       "id": "pvrplay",
       "name": "PvrPlay",
-      "url": "providers/pvrplay.js"
+      "url": "providers/pvrplay.js",
+      "nsfw": false,
+      "posterStyle": "portrait"
     },
     {
       "id": "movieboxwatch",
       "name": "MovieBox",
-      "url": "providers/movieboxwatch.js"
+      "url": "providers/movieboxwatch.js",
+      "nsfw": false,
+      "posterStyle": "portrait"
     },
     {
       "id": "moviesdrive",
       "name": "MoviesDrive",
-      "url": "providers/moviesdrive.js"
+      "url": "providers/moviesdrive.js",
+      "nsfw": false,
+      "posterStyle": "portrait"
     },
     {
       "id": "4khdhub",
       "name": "4KHDHub",
-      "url": "providers/4khdhub.js"
+      "url": "providers/4khdhub.js",
+      "nsfw": false,
+      "posterStyle": "portrait"
     },
     {
       "id": "missav",
       "name": "MissAV",
-      "url": "providers/missav.js"
+      "url": "providers/missav.js",
+      "nsfw": true,
+      "posterStyle": "landscape"
     },
     {
       "id": "anikoto",
       "name": "Anikoto",
-      "url": "providers/anikoto.js"
+      "url": "providers/anikoto.js",
+      "nsfw": false,
+      "posterStyle": "portrait"
     },
     {
       "id": "animesalt",
       "name": "AnimeSalt",
-      "url": "providers/animesalt.js"
+      "url": "providers/animesalt.js",
+      "nsfw": false,
+      "posterStyle": "portrait"
     },
     {
       "id": "anidream",
       "name": "AniDream",
-      "url": "providers/anidream.js"
+      "url": "providers/anidream.js",
+      "nsfw": false,
+      "posterStyle": "portrait"
     },
     {
       "id": "rareanimes",
       "name": "RareAnimes",
-      "url": "providers/rareanimes.js"
+      "url": "providers/rareanimes.js",
+      "nsfw": false,
+      "posterStyle": "landscape"
     },
     {
       "id": "hentaimama",
       "name": "HentaiMama",
-      "url": "providers/hentaimama.js"
+      "url": "providers/hentaimama.js",
+      "nsfw": true,
+      "posterStyle": "portrait"
     },
     {
       "id": "hentaihaven",
       "name": "HentaiHaven",
-      "url": "providers/hentaihaven.js"
+      "url": "providers/hentaihaven.js",
+      "nsfw": true,
+      "posterStyle": "portrait"
     },
     {
       "id": "pornhub",
       "name": "Pornhub",
-      "url": "providers/pornhub.js"
+      "url": "providers/pornhub.js",
+      "nsfw": true,
+      "posterStyle": "landscape"
     },
     {
       "id": "xhamster",
       "name": "xHamster",
-      "url": "providers/xhamster.js"
+      "url": "providers/xhamster.js",
+      "nsfw": true,
+      "posterStyle": "landscape"
     },
     {
       "id": "eporner",
       "name": "Eporner",
-      "url": "providers/eporner.js"
+      "url": "providers/eporner.js",
+      "nsfw": true,
+      "posterStyle": "landscape"
     }
   ]
 }

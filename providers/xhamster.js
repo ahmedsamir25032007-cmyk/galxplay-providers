@@ -1,8 +1,8 @@
 /**
  * GalxPlay Provider: xHamster (18+)
  * Source: https://xhamster.com
- * Features: Latest Release, Top Rated (All Time), Most Watched (Week/Month/Best/All Time),
- * 36-Category Multi-Category Hub, Indian/MILF/4K rows, Search, and Adaptive HLS streams.
+ * v1.1.0: Single-request fast Adaptive HLS (no extra playlist roundtrip),
+ * crisp 640x360 imageURL posters, batched home requests.
  */
 
 const DEFAULT_BASE_URL = "https://xhamster.com";
@@ -145,7 +145,8 @@ function collectVideoItemsFromInitials(obj) {
       const pageUrl = node.pageURL.replace(/^https?:\/\/m\.xhamster\.com/i, DEFAULT_BASE_URL);
       if (!seen[pageUrl]) {
         seen[pageUrl] = true;
-        const poster = node.thumbURL || node.imageURL || "";
+        // Prefer crisp 640x360 imageURL over 526x298 thumbURL
+        const poster = node.imageURL || node.thumbURL || "";
         const dur = formatDuration(node.duration);
         const resLabel = node.isUHD ? "4K" : (node.isHD ? "HD" : "SD");
         const slug = pageUrl.split("/").filter(Boolean).pop() || String(node.id || out.length);
@@ -225,22 +226,14 @@ async function fetchSortOrSearch(key, page) {
   return parseVideosFromHtml(res.body);
 }
 
-function resolveRelativeUrl(baseUrl, rel) {
-  if (/^https?:\/\//i.test(rel)) return rel;
-  if (rel.indexOf("//") === 0) return "https:" + rel;
-  const originM = baseUrl.match(/^(https?:\/\/[^/]+)/i);
-  const origin = originM ? originM[1] : DEFAULT_BASE_URL;
-  if (rel.charAt(0) === "/") return origin + rel;
-  const dir = baseUrl.replace(/\?.*$/, "").replace(/[^/]*$/, "");
-  return dir + rel;
-}
-
 const provider = {
   meta: {
     id: "xhamster",
     name: "xHamster",
-    version: "1.0.0",
-    baseUrl: DEFAULT_BASE_URL
+    version: "1.1.0",
+    baseUrl: DEFAULT_BASE_URL,
+    nsfw: true,
+    posterStyle: "landscape"
   },
 
   async getHome(page) {
@@ -254,26 +247,28 @@ const provider = {
       };
     }
 
-    const keys = [
+    const wave1Keys = [
       "latest_release",
       "top_rated_all",
       "most_watched_week",
       "most_watched_month",
-      "best_weekly",
+      "best_weekly"
+    ];
+    const wave2Keys = [
       "most_watched_all",
       "cat_indian",
       "cat_milf",
       "cat_4k"
     ];
 
-    const settled = await Promise.all(
-      keys.map(function (k) {
-        return fetchSortOrSearch(k, 1).catch(function () { return []; });
-      })
-    );
+    const w1 = await Promise.all(wave1Keys.map(function (k) { return fetchSortOrSearch(k, 1).catch(function () { return []; }); }));
+    const w2 = await Promise.all(wave2Keys.map(function (k) { return fetchSortOrSearch(k, 1).catch(function () { return []; }); }));
+
+    const allKeys = wave1Keys.concat(wave2Keys);
+    const settled = w1.concat(w2);
 
     const fallbackPosters = [];
-    for (let i = 0; i < keys.length; i++) {
+    for (let i = 0; i < allKeys.length; i++) {
       const list = settled[i] || [];
       for (let j = 0; j < list.length && fallbackPosters.length < 40; j++) {
         if (list[j].posterUrl) fallbackPosters.push(list[j].posterUrl);
@@ -282,10 +277,10 @@ const provider = {
 
     const sections = [];
     for (let i = 0; i < 6; i++) {
-      const k = keys[i];
+      const k = allKeys[i];
       const items = settled[i] || [];
       if (items.length) {
-        sections.push({ title: SORT_ROUTES[k].title, categoryId: k, items: items.slice(0, 24) });
+        sections.push({ title: SORT_ROUTES[k].title, categoryId: k, items: items.slice(0, 20) });
       }
     }
 
@@ -295,11 +290,11 @@ const provider = {
       items: buildMultiCategoryCards(fallbackPosters)
     });
 
-    for (let i = 6; i < keys.length; i++) {
-      const k = keys[i];
+    for (let i = 6; i < allKeys.length; i++) {
+      const k = allKeys[i];
       const items = settled[i] || [];
       if (items.length) {
-        sections.push({ title: SORT_ROUTES[k].title, categoryId: k, items: items.slice(0, 24) });
+        sections.push({ title: SORT_ROUTES[k].title, categoryId: k, items: items.slice(0, 20) });
       }
     }
 
@@ -395,7 +390,7 @@ const provider = {
     const ogImgM = html.match(/property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
     const slug = targetUrl.split("/").filter(Boolean).pop() || "xh-video";
     const title = decodeEntities((vm && vm.title) || (ogTitleM && ogTitleM[1]) || slug);
-    const posterUrl = (vm && (vm.thumbBig || vm.thumbURL)) || (ogImgM ? decodeEntities(ogImgM[1]) : "");
+    const posterUrl = (vm && (vm.thumbBig || vm.imageURL || vm.thumbURL)) || (ogImgM ? decodeEntities(ogImgM[1]) : "");
     const genres = [];
     if (vm && Array.isArray(vm.categories)) {
       for (let i = 0; i < vm.categories.length && genres.length < 8; i++) {
@@ -437,70 +432,34 @@ const provider = {
     if (!res || !res.ok || !res.body) return { streams: [] };
 
     const unescaped = res.body.replace(/\\\//g, "/").replace(/&amp;/g, "&");
-    const streams = [];
-    const seen = {};
-
     const m3Re = /https?:\/\/[^\s"'<>\\)]+\.m3u8(?:\?[^\s"'<>\\)]*)?/gi;
-    const masters = [];
+    const h264 = [];
+    const others = [];
+    const seen = {};
     let m;
     while ((m = m3Re.exec(unescaped)) !== null) {
       const u = decodeEntities(m[0]);
-      if (!seen[u]) {
-        seen[u] = true;
-        masters.push(u);
-      }
+      if (seen[u]) continue;
+      seen[u] = true;
+      if (/h264/i.test(u)) h264.push(u);
+      else others.push(u);
     }
 
-    if (masters.length) {
-      const masterUrl = masters[0];
-      streams.push({
-        url: masterUrl,
-        quality: "Auto (Adaptive HLS)",
+    const ordered = h264.concat(others);
+    const streams = ordered.slice(0, 2).map(function (u, idx) {
+      return {
+        url: u,
+        quality: idx === 0 ? "Auto (Adaptive HLS · Fast)" : "Mirror (Adaptive HLS)",
         isHls: true,
         headers: {
-          Referer: targetUrl,
+          Referer: DEFAULT_BASE_URL + "/",
+          Origin: DEFAULT_BASE_URL,
           "User-Agent": DEFAULT_UA
         },
         audioLanguages: ["English"],
         subtitles: []
-      });
-
-      // Also expose direct quality variants from master playlist for manual selection
-      const pl = await httpGet(masterUrl, targetUrl);
-      if (pl && pl.ok && pl.body && pl.body.indexOf("#EXTM3U") !== -1) {
-        const lines = pl.body.split(/\r?\n/);
-        const variants = [];
-        for (let i = 0; i < lines.length; i++) {
-          const line = lines[i].trim();
-          if (line.indexOf("#EXT-X-STREAM-INF:") === 0 && lines[i + 1]) {
-            const next = lines[i + 1].trim();
-            if (!next || next.charAt(0) === "#") continue;
-            const resM = line.match(/RESOLUTION=\d+x(\d+)/i);
-            const h = resM ? parseInt(resM[1], 10) : 0;
-            const vUrl = resolveRelativeUrl(masterUrl, next);
-            if (!seen[vUrl]) {
-              seen[vUrl] = true;
-              variants.push({
-                height: h,
-                stream: {
-                  url: vUrl,
-                  quality: (h ? h + "p" : "HD") + " · HLS",
-                  isHls: true,
-                  headers: {
-                    Referer: targetUrl,
-                    "User-Agent": DEFAULT_UA
-                  },
-                  audioLanguages: ["English"],
-                  subtitles: []
-                }
-              });
-            }
-          }
-        }
-        variants.sort(function (a, b) { return b.height - a.height; });
-        variants.forEach(function (v) { streams.push(v.stream); });
-      }
-    }
+      };
+    });
 
     return { streams: streams };
   }

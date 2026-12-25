@@ -1,8 +1,7 @@
 /**
  * GalxPlay Provider: Pornhub (18+)
  * Source: https://www.pornhub.org
- * Features: Latest Release, Top Rated (All Time), Most Watched (Week/Month/Year/All Time),
- * 36-Category Multi-Category Hub, Indian/MILF/4K rows, Search, and Multi-Quality HLS streams.
+ * v1.1.0: Batched home requests, Fast-Start 720p + 1080p HLS ordering, get_media fallback.
  */
 
 const DEFAULT_BASE_URL = "https://www.pornhub.org";
@@ -124,20 +123,18 @@ function parseVideoCards(html) {
     const vkey = vkM[1];
     if (seen[vkey]) continue;
 
-    let poster = "";
     const p1 = chunk.match(/data-poster=["']([^"']+)["']/i);
     const p2 = chunk.match(/data-thumb_url=["']([^"']+)["']/i);
     const p3 = chunk.match(/data-mediabook=["'][^"']+["'][^>]*src=["']([^"']+)["']/i);
     const p4 = chunk.match(/data-src=["'](https?:\/\/[^"']*(?:phncdn|thumb)[^"']+)["']/i);
     const p5 = chunk.match(/<img\b[^>]*src=["'](https?:\/\/[^"']*phncdn\.com[^"']+)["']/i);
-    poster = normalizeUrl((p1 && p1[1]) || (p2 && p2[1]) || (p3 && p3[1]) || (p4 && p4[1]) || (p5 && p5[1]) || "");
+    const poster = normalizeUrl((p1 && p1[1]) || (p2 && p2[1]) || (p3 && p3[1]) || (p4 && p4[1]) || (p5 && p5[1]) || "");
 
-    let title = "";
     const t1 = chunk.match(/<span\b[^>]*class=["'][^"']*title[^"']*["'][^>]*>[\s\S]{0,250}?<a\b[^>]*>([\s\S]{2,220}?)<\/a>/i);
     const t2 = chunk.match(/<a\b[^>]*href=["'][^"']*view_video\.php\?viewkey=[^"']*["'][^>]*title=["']([^"']{2,220})["']/i);
     const t3 = chunk.match(/title=["']([^"']{4,220})["'][^>]*href=["'][^"']*view_video\.php\?viewkey=/i);
     const t4 = chunk.match(/<img\b[^>]*alt=["']([^"']{3,220})["']/i);
-    title = cleanText((t1 && t1[1]) || (t2 && t2[1]) || (t3 && t3[1]) || (t4 && t4[1]) || "");
+    const title = cleanText((t1 && t1[1]) || (t2 && t2[1]) || (t3 && t3[1]) || (t4 && t4[1]) || "");
     if (!title || /^pornhub$/i.test(title)) continue;
 
     const durM = chunk.match(/class=["'][^"']*(?:duration|time)[^"']*["'][^>]*>([^<]{2,14})</i);
@@ -163,34 +160,10 @@ function parseVideoCards(html) {
   return items;
 }
 
-async function fetchCategoryCoverMap() {
-  const map = {};
-  try {
-    const res = await httpGet(DEFAULT_BASE_URL + "/categories", DEFAULT_BASE_URL + "/");
-    if (!res || !res.ok || !res.body) return map;
-    const blocks = res.body.split(/(?=class=["'][^"']*catPic|class=["'][^"']*category-wrapper)/i);
-    for (let i = 1; i < blocks.length; i++) {
-      const b = blocks[i].slice(0, 1800);
-      const nameM = b.match(/alt=["']([^"']{2,50})["']/i) || b.match(/data-mxptext=["']([^"']{2,50})["']/i);
-      const imgM = b.match(/data-thumb_url=["']([^"']+)["']/i) || b.match(/data-src=["']([^"']+)["']/i) || b.match(/<img\b[^>]*src=["'](https?:\/\/[^"']+)["']/i);
-      if (nameM && imgM) {
-        const key = cleanText(nameM[1]).toLowerCase();
-        const img = normalizeUrl(imgM[1]);
-        if (key && img) map[key] = img;
-      }
-    }
-  } catch (e) {}
-  return map;
-}
-
-function buildMultiCategoryCards(coverMap, fallbackPool) {
+function buildMultiCategoryCards(fallbackPool) {
   const pool = Array.isArray(fallbackPool) ? fallbackPool : [];
   return MULTI_CATEGORIES.map(function (c, idx) {
-    const key1 = c.name.toLowerCase();
-    const key2 = c.query.toLowerCase();
-    const poster =
-      (coverMap && (coverMap[key1] || coverMap[key2])) ||
-      (pool.length ? pool[idx % pool.length] : "");
+    const poster = pool.length ? pool[idx % pool.length] : "";
     return {
       id: "cat-" + c.id,
       title: c.name + " Videos",
@@ -225,17 +198,24 @@ async function fetchSortOrSearch(key, page) {
   return parseVideoCards(res.body);
 }
 
-function qualityRank(label) {
+function fastStartScore(label) {
   const m = String(label || "").match(/(\d{3,4})p/i);
-  return m ? parseInt(m[1], 10) : 0;
+  const q = m ? parseInt(m[1], 10) : 0;
+  // Prioritize 720p for instant mobile start, then 1080p/4K, then 480p/240p
+  if (q === 720) return 5000;
+  if (q === 1080) return 4500;
+  if (q > 1080) return 4000;
+  return q;
 }
 
 const provider = {
   meta: {
     id: "pornhub",
     name: "Pornhub",
-    version: "1.0.0",
-    baseUrl: DEFAULT_BASE_URL
+    version: "1.1.0",
+    baseUrl: DEFAULT_BASE_URL,
+    nsfw: true,
+    posterStyle: "landscape"
   },
 
   async getHome(page) {
@@ -249,27 +229,28 @@ const provider = {
       };
     }
 
-    const keys = [
+    const wave1Keys = [
       "latest_release",
       "top_rated_all",
       "most_watched_week",
       "most_watched_month",
-      "most_watched_year",
+      "most_watched_year"
+    ];
+    const wave2Keys = [
       "most_watched_all",
       "cat_indian",
       "cat_milf",
       "cat_4k"
     ];
 
-    const settled = await Promise.all(
-      keys.map(function (k) {
-        return fetchSortOrSearch(k, 1).catch(function () { return []; });
-      }).concat([fetchCategoryCoverMap()])
-    );
+    const w1 = await Promise.all(wave1Keys.map(function (k) { return fetchSortOrSearch(k, 1).catch(function () { return []; }); }));
+    const w2 = await Promise.all(wave2Keys.map(function (k) { return fetchSortOrSearch(k, 1).catch(function () { return []; }); }));
 
-    const coverMap = settled[settled.length - 1] || {};
+    const allKeys = wave1Keys.concat(wave2Keys);
+    const settled = w1.concat(w2);
+
     const fallbackPosters = [];
-    for (let i = 0; i < keys.length; i++) {
+    for (let i = 0; i < allKeys.length; i++) {
       const list = settled[i] || [];
       for (let j = 0; j < list.length && fallbackPosters.length < 40; j++) {
         if (list[j].posterUrl) fallbackPosters.push(list[j].posterUrl);
@@ -277,28 +258,25 @@ const provider = {
     }
 
     const sections = [];
-    // 1..6: Exact requested sort order
     for (let i = 0; i < 6; i++) {
-      const k = keys[i];
+      const k = allKeys[i];
       const items = settled[i] || [];
       if (items.length) {
-        sections.push({ title: SORT_ROUTES[k].title, categoryId: k, items: items.slice(0, 24) });
+        sections.push({ title: SORT_ROUTES[k].title, categoryId: k, items: items.slice(0, 20) });
       }
     }
 
-    // 7: Multi Category Hub (36 Categories)
     sections.push({
       title: "Multi Category (36 Categories — Tap Any)",
       categoryId: "multi_category",
-      items: buildMultiCategoryCards(coverMap, fallbackPosters)
+      items: buildMultiCategoryCards(fallbackPosters)
     });
 
-    // 8..10: Live popular categories
-    for (let i = 6; i < keys.length; i++) {
-      const k = keys[i];
+    for (let i = 6; i < allKeys.length; i++) {
+      const k = allKeys[i];
       const items = settled[i] || [];
       if (items.length) {
-        sections.push({ title: SORT_ROUTES[k].title, categoryId: k, items: items.slice(0, 24) });
+        sections.push({ title: SORT_ROUTES[k].title, categoryId: k, items: items.slice(0, 20) });
       }
     }
 
@@ -310,9 +288,9 @@ const provider = {
     const p = Math.max(1, Number(page) || 1);
     if (key === "multi_category") {
       if (p > 1) return { items: [] };
-      const results = await Promise.all([fetchCategoryCoverMap(), fetchSortOrSearch("most_watched_week", 1)]);
-      const pool = (results[1] || []).map(function (x) { return x.posterUrl; }).filter(Boolean);
-      return { items: buildMultiCategoryCards(results[0] || {}, pool) };
+      const sample = await fetchSortOrSearch("most_watched_week", 1);
+      const pool = sample.map(function (x) { return x.posterUrl; }).filter(Boolean);
+      return { items: buildMultiCategoryCards(pool) };
     }
     const items = await fetchSortOrSearch(key, p);
     return { items: items };
@@ -333,7 +311,6 @@ const provider = {
   async getDetails(url) {
     const targetUrl = normalizeUrl(url);
 
-    // Multi Category directory tap -> fetch 2 pages (50-70+ playable videos!)
     const catM = targetUrl.match(/\/galx-category\/([a-z0-9_]+)/i);
     if (catM && catM[1]) {
       const catId = catM[1].toLowerCase();
@@ -414,7 +391,7 @@ const provider = {
         backdropUrl: posterUrl,
         type: "MOVIE",
         year: "",
-        quality: "1080p · HLS",
+        quality: "HD · HLS",
         languages: ["English"],
         genres: genres.length ? genres : ["Pornhub"],
         rating: "",
@@ -448,12 +425,14 @@ const provider = {
       seen[u] = true;
       const qM = u.match(/\/(\d{3,4}P)_\d+K/i);
       const q = qualHint || (qM ? qM[1].toLowerCase() : "Auto");
+      const label = q === "720p" ? "720p · Fast HLS" : q + " · HLS";
       streams.push({
         url: u,
-        quality: q + " · HLS",
+        quality: label,
         isHls: true,
         headers: {
-          Referer: targetUrl,
+          Referer: DEFAULT_BASE_URL + "/",
+          Origin: DEFAULT_BASE_URL,
           "User-Agent": DEFAULT_UA
         },
         audioLanguages: ["English"],
@@ -489,7 +468,7 @@ const provider = {
     }
 
     streams.sort(function (a, b) {
-      return qualityRank(b.quality) - qualityRank(a.quality);
+      return fastStartScore(b.quality) - fastStartScore(a.quality);
     });
 
     return { streams: streams };
