@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -144,6 +144,22 @@
       "id": "hentairox",
       "name": "HentaiRox",
       "url": "providers/hentairox.js",
+      "nsfw": true,
+      "posterStyle": "portrait",
+      "contentType": "manga"
+    },
+    {
+      "id": "imhentai",
+      "name": "IMHentai",
+      "url": "providers/imhentai.js",
+      "nsfw": true,
+      "posterStyle": "portrait",
+      "contentType": "manga"
+    },
+    {
+      "id": "hentaiera",
+      "name": "HentaiEra",
+      "url": "providers/hentaiera.js",
       "nsfw": true,
       "posterStyle": "portrait",
       "contentType": "manga"
