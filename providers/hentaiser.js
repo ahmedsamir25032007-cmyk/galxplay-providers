@@ -81,6 +81,14 @@ async function apiGetJson(path) {
   }
 }
 
+function toFastCdnUrl(url) {
+  const clean = String(url || "").trim();
+  if (!clean || !/^https?:\/\//i.test(clean)) return clean;
+  if (clean.indexOf("i0.wp.com/") !== -1) return clean;
+  const noScheme = clean.replace(/^https?:\/\//i, "");
+  return "https://i0.wp.com/" + noScheme + "?strip=all&quality=82";
+}
+
 function buildMediaUrl(hostUrl, path, hiRes) {
   const p = String(path || "").trim();
   if (!p) return "";
@@ -90,7 +98,7 @@ function buildMediaUrl(hostUrl, path, hiRes) {
   if (hiRes) {
     full = full.replace(/-xs(\.[a-z0-9]+)(\?.*)?$/i, "$1$2");
   }
-  return full;
+  return toFastCdnUrl(full);
 }
 
 function extractGid(mediaUrl) {
@@ -174,7 +182,7 @@ const provider = {
   meta: {
     id: "hentaiser",
     name: "Hentaiser",
-    version: "1.0.1",
+    version: "1.0.2",
     baseUrl: DEFAULT_API_URL,
     nsfw: true,
     posterStyle: "portrait",
@@ -304,7 +312,6 @@ const provider = {
       pages.push({
         imageUrl: img,
         headers: {
-          Referer: APP_ORIGIN + "/",
           "User-Agent": DEFAULT_UA
         }
       });

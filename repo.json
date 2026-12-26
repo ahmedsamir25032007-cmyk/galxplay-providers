@@ -170,7 +170,8 @@
       "url": "providers/hentaiser.js",
       "nsfw": true,
       "posterStyle": "portrait",
-      "contentType": "manga"
+      "contentType": "manga",
+      "version": "1.0.2"
     },
     {
       "id": "flamecomics",
