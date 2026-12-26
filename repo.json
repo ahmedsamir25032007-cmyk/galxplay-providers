@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -160,6 +160,14 @@
       "id": "hentaiera",
       "name": "HentaiEra",
       "url": "providers/hentaiera.js",
+      "nsfw": true,
+      "posterStyle": "portrait",
+      "contentType": "manga"
+    },
+    {
+      "id": "hentaiser",
+      "name": "Hentaiser",
+      "url": "providers/hentaiser.js",
       "nsfw": true,
       "posterStyle": "portrait",
       "contentType": "manga"
