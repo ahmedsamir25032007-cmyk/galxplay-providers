@@ -92,6 +92,14 @@ async function httpGet(url, referer) {
   return parseHostResponse(raw, url);
 }
 
+function upgradePosterUrl(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return "";
+  const m = s.match(/^https?:\/\/images\.mangafreak\.me\/mini_images\/([^/"'?#]+)\/\d+x\d+/i);
+  if (m) return "https://images.mangafreak.me/manga_images/" + m[1] + ".jpg";
+  return s;
+}
+
 function parseMangaCards(html, base) {
   const str = String(html || "");
   const items = [];
@@ -110,7 +118,7 @@ function parseMangaCards(html, base) {
 
     const imgM = m[3].match(/<img[^>]+src=["'](https?:\/\/[^"']+)["']/i)
       || windowHtml.match(/<img[^>]+src=["'](https?:\/\/images\.mangafreak\.me\/[^"']+)["']/i);
-    const posterUrl = imgM ? imgM[1] : "";
+    const posterUrl = upgradePosterUrl(imgM ? imgM[1] : "");
 
     let title = "";
     const altM = m[3].match(/alt=["']([^"']+)["']/i);
@@ -172,7 +180,7 @@ const provider = {
   meta: {
     id: "mangafreak",
     name: "MangaFreak",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL,
     nsfw: false,
     posterStyle: "portrait",
