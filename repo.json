@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -184,6 +184,22 @@
       "id": "mangakatana",
       "name": "MangaKatana",
       "url": "providers/mangakatana.js",
+      "nsfw": false,
+      "posterStyle": "portrait",
+      "contentType": "manga"
+    },
+    {
+      "id": "atsumaru",
+      "name": "Atsumaru",
+      "url": "providers/atsumaru.js",
+      "nsfw": false,
+      "posterStyle": "portrait",
+      "contentType": "manga"
+    },
+    {
+      "id": "mangafreak",
+      "name": "MangaFreak",
+      "url": "providers/mangafreak.js",
       "nsfw": false,
       "posterStyle": "portrait",
       "contentType": "manga"
