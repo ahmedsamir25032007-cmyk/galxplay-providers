@@ -62,7 +62,7 @@
   "rareanimes": {
     "name": "RareAnimes",
     "file": "providers/rareanimes.js",
-    "url": "https://www.rareanimes.foo",
+    "url": "https://rareanimes.mov",
     "hostHint": "rareanimes",
     "autoUpdate": true,
     "fallbacks": []

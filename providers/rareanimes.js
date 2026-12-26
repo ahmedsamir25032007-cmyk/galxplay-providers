@@ -1,4 +1,4 @@
-const DEFAULT_BASE_URL = "https://www.rareanimes.foo";
+const DEFAULT_BASE_URL = "https://rareanimes.mov";
 const DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0";
 
 const PREFERRED_LANG_ORDER = [
@@ -638,7 +638,7 @@ const provider = {
   meta: {
     id: "rareanimes",
     name: "RareAnimes",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL
   },
 
