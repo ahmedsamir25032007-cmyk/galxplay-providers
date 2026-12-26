@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.12.2",
+  "version": "1.13.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -169,6 +169,22 @@
       "name": "Hentaiser",
       "url": "providers/hentaiser.js",
       "nsfw": true,
+      "posterStyle": "portrait",
+      "contentType": "manga"
+    },
+    {
+      "id": "flamecomics",
+      "name": "FlameComics",
+      "url": "providers/flamecomics.js",
+      "nsfw": false,
+      "posterStyle": "portrait",
+      "contentType": "manga"
+    },
+    {
+      "id": "mangakatana",
+      "name": "MangaKatana",
+      "url": "providers/mangakatana.js",
+      "nsfw": false,
       "posterStyle": "portrait",
       "contentType": "manga"
     }
