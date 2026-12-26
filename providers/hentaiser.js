@@ -108,7 +108,7 @@ function mapBookToItem(book) {
     id: gid,
     title: String(book.title || "Gallery").trim(),
     url: APP_ORIGIN + "/book/" + gid,
-    posterUrl: buildMediaUrl(book.host, book.cover, true),
+    posterUrl: buildMediaUrl(book.host, book.cover, false),
     type: "SERIES",
     quality: rate
   };
@@ -174,7 +174,7 @@ const provider = {
   meta: {
     id: "hentaiser",
     name: "Hentaiser",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_API_URL,
     nsfw: true,
     posterStyle: "portrait",
@@ -274,7 +274,7 @@ const provider = {
         id: String(data.gid),
         title: String(data.title || "Gallery").trim(),
         url: url,
-        posterUrl: buildMediaUrl(data.host, data.cover, true),
+        posterUrl: buildMediaUrl(data.host, data.cover, false),
         type: "SERIES",
         quality: "MANGA",
         genres: genres,
