@@ -139,6 +139,14 @@
       "nsfw": true,
       "posterStyle": "portrait",
       "contentType": "manga"
+    },
+    {
+      "id": "hentairox",
+      "name": "HentaiRox",
+      "url": "providers/hentairox.js",
+      "nsfw": true,
+      "posterStyle": "portrait",
+      "contentType": "manga"
     }
   ]
 }
