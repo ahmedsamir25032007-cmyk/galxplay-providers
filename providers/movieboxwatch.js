@@ -1,4 +1,4 @@
-const DEFAULT_BASE_URL = "https://movieboxwatch.com";
+const DEFAULT_BASE_URL = "https://officialmoviebox.com";
 const DEFAULT_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
 function stripTrailingSlash(url) {
@@ -21,7 +21,7 @@ function getBaseUrl() {
 
 function getHostName(url) {
   const m = String(url || "").match(/^https?:\/\/([^\/:?#]+)/i);
-  return m ? m[1] : "movieboxwatch.com";
+  return m ? m[1] : "officialmoviebox.com";
 }
 
 function buildQuery(params) {
@@ -307,7 +307,7 @@ const provider = {
   meta: {
     id: "movieboxwatch",
     name: "MovieBox",
-    version: "1.0.2",
+    version: "1.0.3",
     baseUrl: DEFAULT_BASE_URL
   },
 

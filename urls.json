@@ -10,7 +10,7 @@
   "movieboxwatch": {
     "name": "MovieBox",
     "file": "providers/movieboxwatch.js",
-    "url": "https://movieboxwatch.com",
+    "url": "https://officialmoviebox.com",
     "hostHint": "moviebox",
     "autoUpdate": true,
     "fallbacks": []
