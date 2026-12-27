@@ -487,7 +487,7 @@ const provider = {
   meta: {
     id: "missav",
     name: "MissAV",
-    version: "1.1.1",
+    version: "1.1.2",
     baseUrl: DEFAULT_BASE_URL
   },
 
@@ -641,8 +641,18 @@ const provider = {
     }
 
     const res = await fetchPageWithMirror(searchPath, "/en");
-    if (!res.ok) return { items: [] };
-    return { items: extractCardsFromHtml(res.html, res.baseUrl) };
+    let items = (res && res.ok) ? extractCardsFromHtml(res.html, res.baseUrl) : [];
+
+    // missav.live often returns HTTP 200 with empty search results; fall back to missav.ws
+    // so GalxPlay v2.13.0+ Cloudflare WebView popup can solve the 403 challenge and return real results.
+    if (!items.length) {
+      const wsBase = "https://missav.ws";
+      const wsRes = await fetchHttpRaw(wsBase + searchPath, wsBase + "/en");
+      if (wsRes && wsRes.ok && wsRes.body) {
+        items = extractCardsFromHtml(wsRes.body, getOrigin(wsRes.url || wsBase));
+      }
+    }
+    return { items: items };
   },
 
   async getDetails(url) {
