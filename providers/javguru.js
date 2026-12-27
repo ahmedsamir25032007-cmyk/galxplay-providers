@@ -44,8 +44,13 @@ const SEARCH_SHORTCUTS = {
 
 function getBaseUrl() {
   try {
-    if (typeof globalThis !== "undefined" && typeof globalThis.__GALX_BASE_URL__ === "string" && globalThis.__GALX_BASE_URL__.trim()) {
-      return globalThis.__GALX_BASE_URL__.trim().replace(/\/+$/, "");
+    if (typeof BASE_URL_OVERRIDE === "string" && BASE_URL_OVERRIDE.trim()) {
+      return BASE_URL_OVERRIDE.trim().replace(/\/+$/, "");
+    }
+  } catch (_) {}
+  try {
+    if (typeof provider !== "undefined" && provider && provider.meta && provider.meta.baseUrl) {
+      return String(provider.meta.baseUrl).trim().replace(/\/+$/, "");
     }
   } catch (_) {}
   return DEFAULT_BASE_URL;
@@ -437,7 +442,7 @@ const provider = {
   meta: {
     id: "javguru",
     name: "JavGuru",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL
   },
 

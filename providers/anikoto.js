@@ -687,7 +687,7 @@ const provider = {
   meta: {
     id: "anikoto",
     name: "Anikoto",
-    version: "1.0.2",
+    version: "1.0.3",
     baseUrl: DEFAULT_BASE_URL
   },
 
@@ -1017,6 +1017,18 @@ const provider = {
           const getJson = getRes && getRes.ok ? parseJsonSafe(getRes.body) : null;
           const iframeUrl = getJson && getJson.result && getJson.result.url ? String(getJson.result.url) : "";
           if (!iframeUrl) return;
+          const skipTimings = [];
+          const sd = getJson && getJson.result && getJson.result.skip_data;
+          if (sd && typeof sd === "object") {
+            if (Array.isArray(sd.intro) && sd.intro.length >= 2) {
+              const f = Number(sd.intro[0]), t = Number(sd.intro[1]);
+              if (isFinite(f) && isFinite(t) && t > f + 1) skipTimings.push({ title: "Intro", fromSec: f, toSec: t });
+            }
+            if (Array.isArray(sd.outro) && sd.outro.length >= 2) {
+              const f = Number(sd.outro[0]), t = Number(sd.outro[1]);
+              if (isFinite(f) && isFinite(t) && t > f + 1) skipTimings.push({ title: "Outro", fromSec: f, toSec: t });
+            }
+          }
 
           const audioLabel = task.dataType.toUpperCase();
           const langs = task.dataType.indexOf("dub") !== -1 ? ["English"] : ["Japanese"];
@@ -1038,7 +1050,8 @@ const provider = {
                 isHls: true,
                 headers: kiwiHeaders,
                 audioLanguages: langs,
-                subtitles: []
+                subtitles: [],
+                skipTimings: skipTimings
               });
               const m3u8Res = await fetchHttp(decoded, "https://vibeplayer.site/", { Origin: "https://vibeplayer.site" });
               if (m3u8Res && m3u8Res.ok && m3u8Res.body) {
@@ -1133,7 +1146,8 @@ const provider = {
               isHls: masterUrl.indexOf(".m3u8") !== -1 || masterUrl.indexOf(".mp4") === -1,
               headers: streamHeaders,
               audioLanguages: langs,
-              subtitles: []
+              subtitles: [],
+              skipTimings: skipTimings
             });
             const m3u8Res = await fetchHttp(masterUrl, embedOrigin + "/", { Origin: embedOrigin });
             if (m3u8Res && m3u8Res.ok && m3u8Res.body && m3u8Res.body.indexOf("#EXT-X-STREAM-INF") !== -1) {

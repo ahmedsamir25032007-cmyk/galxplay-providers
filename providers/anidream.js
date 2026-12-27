@@ -524,7 +524,7 @@ const provider = {
   meta: {
     id: "anidream",
     name: "AniDream",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL
   },
 
@@ -839,6 +839,18 @@ const provider = {
         ? ["Japanese", "English"]
         : (audioTag === "English Dub" ? ["English"] : ["Japanese"]);
 
+      const skipTimings = [];
+      if (Array.isArray(d.chapters)) {
+        for (let ci = 0; ci < d.chapters.length; ci++) {
+          const ch = d.chapters[ci];
+          const ct = String((ch && ch.type) || "").toLowerCase();
+          if (ct !== "intro" && ct !== "op" && ct !== "mixed-op" && ct !== "outro" && ct !== "ed" && ct !== "mixed-ed" && ct !== "recap") continue;
+          const f = Number(ch.start), t = Number(ch.end);
+          if (!isFinite(f) || !isFinite(t) || t <= f + 1) continue;
+          const lbl = (ct === "outro" || ct === "ed" || ct === "mixed-ed") ? "Outro" : (ct === "recap" ? "Recap" : "Intro");
+          skipTimings.push({ title: lbl, fromSec: f, toSec: t });
+        }
+      }
       const sUrl = typeof d.streamUrl === "string" ? d.streamUrl.trim() : "";
       if (sUrl && !seenUrls[sUrl]) {
         seenUrls[sUrl] = true;
@@ -848,7 +860,8 @@ const provider = {
           isHls: true,
           headers: hlsHeaders,
           audioLanguages: langs,
-          subtitles: []
+          subtitles: [],
+          skipTimings: skipTimings
         });
       }
 

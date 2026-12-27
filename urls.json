@@ -164,5 +164,77 @@
     "hostHint": "jav.guru",
     "autoUpdate": true,
     "fallbacks": []
+  },
+  "hentai20": {
+    "name": "Hentai20",
+    "file": "providers/hentai20.js",
+    "url": "https://hentai20.io",
+    "hostHint": "hentai20",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "hentairox": {
+    "name": "HentaiRox",
+    "file": "providers/hentairox.js",
+    "url": "https://hentairox.com",
+    "hostHint": "hentairox",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "imhentai": {
+    "name": "IMHentai",
+    "file": "providers/imhentai.js",
+    "url": "https://imhentai.xxx",
+    "hostHint": "imhentai",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "hentaiera": {
+    "name": "HentaiEra",
+    "file": "providers/hentaiera.js",
+    "url": "https://hentaiera.com",
+    "hostHint": "hentaiera",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "hentaiser": {
+    "name": "Hentaiser",
+    "file": "providers/hentaiser.js",
+    "url": "https://api.hentaiser.app/v1",
+    "hostHint": "hentaiser",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "flamecomics": {
+    "name": "FlameComics",
+    "file": "providers/flamecomics.js",
+    "url": "https://flamecomics.xyz",
+    "hostHint": "flamecomics",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "mangakatana": {
+    "name": "MangaKatana",
+    "file": "providers/mangakatana.js",
+    "url": "https://mangakatana.com",
+    "hostHint": "mangakatana",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "atsumaru": {
+    "name": "Atsumaru",
+    "file": "providers/atsumaru.js",
+    "url": "https://atsu.moe",
+    "hostHint": "atsu.moe",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "mangafreak": {
+    "name": "MangaFreak",
+    "file": "providers/mangafreak.js",
+    "url": "https://ww2.mangafreak.me",
+    "hostHint": "mangafreak",
+    "autoUpdate": false,
+    "fallbacks": []
   }
 }
