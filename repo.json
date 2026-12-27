@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.14.1",
+  "version": "1.15.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -34,6 +34,20 @@
       "id": "missav",
       "name": "MissAV",
       "url": "providers/missav.js",
+      "nsfw": true,
+      "posterStyle": "landscape"
+    },
+    {
+      "id": "123av",
+      "name": "123AV",
+      "url": "providers/123av.js",
+      "nsfw": true,
+      "posterStyle": "landscape"
+    },
+    {
+      "id": "javguru",
+      "name": "JavGuru",
+      "url": "providers/javguru.js",
       "nsfw": true,
       "posterStyle": "landscape"
     },

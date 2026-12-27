@@ -148,5 +148,21 @@
     "hostHint": "hentaifox",
     "autoUpdate": false,
     "fallbacks": []
+  },
+  "123av": {
+    "name": "123AV",
+    "file": "providers/123av.js",
+    "url": "https://123av.com",
+    "hostHint": "123av",
+    "autoUpdate": true,
+    "fallbacks": []
+  },
+  "javguru": {
+    "name": "JavGuru",
+    "file": "providers/javguru.js",
+    "url": "https://jav.guru",
+    "hostHint": "jav.guru",
+    "autoUpdate": true,
+    "fallbacks": []
   }
 }
