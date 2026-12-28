@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -29,7 +29,7 @@
       "url": "providers/4khdhub.js",
       "nsfw": false,
       "posterStyle": "portrait",
-      "version": "1.0.2"
+      "version": "1.0.3"
     },
     {
       "id": "bingr",

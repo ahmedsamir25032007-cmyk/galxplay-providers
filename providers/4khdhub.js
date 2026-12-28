@@ -622,8 +622,16 @@ async function resolveHubCloud(hcUrl, referer, qualityLabel, baseRank) {
       ? (candLabel.replace(/^Download\s*/i, "").replace(/[\[\]]/g, "").trim() || "HubCloud FSL")
       : (candLabel.replace(/^Download\s*/i, "").replace(/[\[\]]/g, "").trim() || "HubCloud Direct");
 
+    const lowCandUrl = candUrl.toLowerCase();
+    const isWorkersHost = lowCandUrl.indexOf(".workers.dev") !== -1;
+    const isQuotaFreeCdn =
+      lowCandUrl.indexOf("r2.cloudflarestorage.com") !== -1 ||
+      lowCandUrl.indexOf(".r2.dev") !== -1 ||
+      (/\bfsl/i.test(candLabel) && !isWorkersHost);
+    const serverBoost = isQuotaFreeCdn ? 300 : (isWorkersHost ? 0 : 120);
+
     results.push({
-      _rank: baseRank + (candUrl.indexOf("r2.cloudflarestorage.com") !== -1 ? 50 : 20),
+      _rank: baseRank + serverBoost,
       url: candUrl,
       quality: finalQualityLabel + " · " + serverTag,
       isHls: isHls,
@@ -672,7 +680,7 @@ const provider = {
   meta: {
     id: "4khdhub",
     name: "4KHDHub",
-    version: "1.0.2",
+    version: "1.0.3",
     baseUrl: DEFAULT_BASE_URL
   },
 
@@ -867,44 +875,81 @@ const provider = {
       const t = String((c && (c.fileTitle || c.qualityLabel)) || "");
       return /\b(?:hindi|multi|dual)\b/i.test(t) ? 1 : 0;
     }
+    function isRemuxCand(c) {
+      const t = String((c && (c.fileTitle || c.qualityLabel)) || "");
+      return /\bremux\b/i.test(t);
+    }
+    function codecBucket(c) {
+      const t = String((c && (c.fileTitle || c.qualityLabel)) || "");
+      const res = extractQualityBadge(c.qualityLabel, "HD");
+      let codec = "STD";
+      if (/\b(?:hevc|x265|h\.?265|10bit)\b/i.test(t)) codec = "HEVC";
+      else if (/\bav1\b/i.test(t)) codec = "AV1";
+      else if (/\b(?:x264|h\.?264|avc)\b/i.test(t)) codec = "H264";
+      return res + "-" + codec;
+    }
+
     candidates.sort(function (a, b) {
       const lb = langBoost(b) - langBoost(a);
       if (lb !== 0) return lb;
+      const rb = (isRemuxCand(a) ? 1 : 0) - (isRemuxCand(b) ? 1 : 0);
+      if (rb !== 0) return rb;
       return b.score - a.score;
     });
 
-    // Pick up to 6 diverse quality entries so normalized Japanese-only packs don't crowd out working Hindi/Multi links
+    // Pick up to 9 diverse quality+codec candidates so quota-hit H264/REMUX files do not hide working HEVC/AV1/720p files
     const selected = [];
-    const perResCount = {};
-    for (let i = 0; i < candidates.length && selected.length < 6; i++) {
+    const skipped = [];
+    const bucketCount = {};
+    for (let i = 0; i < candidates.length && selected.length < 9; i++) {
       const c = candidates[i];
-      const resKey = extractQualityBadge(c.qualityLabel, "HD");
-      perResCount[resKey] = (perResCount[resKey] || 0) + 1;
-      if (perResCount[resKey] > 3 && candidates.length > 6) continue;
+      const bk = codecBucket(c);
+      if ((bucketCount[bk] || 0) >= 2 && candidates.length > 9) {
+        skipped.push(c);
+        continue;
+      }
+      bucketCount[bk] = (bucketCount[bk] || 0) + 1;
       selected.push(c);
     }
-    if (!selected.length) {
-      for (let i = 0; i < Math.min(6, candidates.length); i++) selected.push(candidates[i]);
+    for (let i = 0; i < skipped.length && selected.length < 9; i++) {
+      selected.push(skipped[i]);
     }
 
-    const resolveTasks = selected.map(async function (cand) {
-      const resolved = await resolveRedirectorToHubCloud(cand.link, detailUrl);
-      if (!resolved || !resolved.url) return [];
-      return await resolveHubCloud(resolved.url, resolved.referer, cand.qualityLabel, cand.score);
-    });
-
-    const nested = await Promise.all(resolveTasks);
+    // Resolve in rate-limit-safe batches of 3 to avoid HubCloud/redirector throttling
     const collected = [];
     const seen = {};
+    let quotaFreeFound = 0;
+    const batchSize = 3;
 
-    for (let i = 0; i < nested.length; i++) {
-      const list = nested[i];
-      for (let j = 0; j < list.length; j++) {
-        const s = list[j];
-        if (!s || !s.url || seen[s.url]) continue;
-        seen[s.url] = true;
-        collected.push(s);
+    for (let start = 0; start < selected.length; start += batchSize) {
+      const batch = selected.slice(start, start + batchSize);
+      const batchRes = await Promise.all(
+        batch.map(async function (cand) {
+          try {
+            const resolved = await resolveRedirectorToHubCloud(cand.link, detailUrl);
+            if (!resolved || !resolved.url) return [];
+            const effectiveBase = cand.score - (isRemuxCand(cand) ? 80 : 0);
+            return await resolveHubCloud(resolved.url, resolved.referer, cand.qualityLabel, effectiveBase);
+          } catch (e) {
+            return [];
+          }
+        })
+      );
+
+      for (let i = 0; i < batchRes.length; i++) {
+        const list = batchRes[i];
+        for (let j = 0; j < list.length; j++) {
+          const s = list[j];
+          if (!s || !s.url || seen[s.url]) continue;
+          seen[s.url] = true;
+          collected.push(s);
+          if (s.url.toLowerCase().indexOf(".workers.dev") === -1) {
+            quotaFreeFound++;
+          }
+        }
       }
+
+      if (quotaFreeFound >= 2 || collected.length >= 6) break;
     }
 
     collected.sort(function (a, b) {
