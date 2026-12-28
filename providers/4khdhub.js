@@ -359,6 +359,53 @@ function parseSeriesEpisodeBlocks(html) {
     });
   }
 
+  // Normalize absolute-numbered anime packs (e.g. S02E25..47 alongside S02E01..23, or S03E48..59 alongside S03E01..12)
+  const bySeason = {};
+  for (let i = 0; i < entries.length; i++) {
+    const s = entries[i].season;
+    if (!bySeason[s]) bySeason[s] = [];
+    bySeason[s].push(entries[i]);
+  }
+  const seasons = Object.keys(bySeason).map(Number).sort(function (a, b) { return a - b; });
+  let prevTotal = 0;
+  for (let si = 0; si < seasons.length; si++) {
+    const s = seasons[si];
+    const list = bySeason[s];
+    if (s > 1 && prevTotal >= 6) {
+      // Partition into contiguous ascending runs (each release pack forms its own run)
+      const runs = [];
+      let curRun = [];
+      for (let i = 0; i < list.length; i++) {
+        const cur = list[i];
+        if (curRun.length > 0) {
+          const prev = curRun[curRun.length - 1];
+          if (cur.number <= prev.number || cur.number > prev.number + 3) {
+            runs.push(curRun);
+            curRun = [];
+          }
+        }
+        curRun.push(cur);
+      }
+      if (curRun.length) runs.push(curRun);
+
+      for (let r = 0; r < runs.length; r++) {
+        const run = runs[r];
+        const runMin = run[0].number;
+        if (runMin >= prevTotal + 1 && runMin <= prevTotal + 2) {
+          for (let k = 0; k < run.length; k++) {
+            const shifted = run[k].number - prevTotal;
+            if (shifted >= 1) run[k].number = shifted;
+          }
+        }
+      }
+    }
+    let maxEp = 0;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].number > maxEp) maxEp = list[i].number;
+    }
+    prevTotal += maxEp;
+  }
+
   return entries;
 }
 
@@ -589,7 +636,7 @@ async function resolveHubCloud(hcUrl, referer, qualityLabel, baseRank) {
     });
 
     // Keep top 1 verified FSL/R2 server per quality block to avoid redundant duplicates
-    if (results.length >= 1) break;
+    if (results.length >= 3) break;
   }
 
   return results;
@@ -625,7 +672,7 @@ const provider = {
   meta: {
     id: "4khdhub",
     name: "4KHDHub",
-    version: "1.0.1",
+    version: "1.0.2",
     baseUrl: DEFAULT_BASE_URL
   },
 
@@ -816,22 +863,28 @@ const provider = {
       throw new Error("No HubCloud stream links found on this 4KHDHub page");
     }
 
+    function langBoost(c) {
+      const t = String((c && (c.fileTitle || c.qualityLabel)) || "");
+      return /\b(?:hindi|multi|dual)\b/i.test(t) ? 1 : 0;
+    }
     candidates.sort(function (a, b) {
+      const lb = langBoost(b) - langBoost(a);
+      if (lb !== 0) return lb;
       return b.score - a.score;
     });
 
-    // Pick up to 4 diverse quality entries (ensure lower/1080p options aren't crowded out by multiple 4K rips)
+    // Pick up to 6 diverse quality entries so normalized Japanese-only packs don't crowd out working Hindi/Multi links
     const selected = [];
     const perResCount = {};
-    for (let i = 0; i < candidates.length && selected.length < 4; i++) {
+    for (let i = 0; i < candidates.length && selected.length < 6; i++) {
       const c = candidates[i];
       const resKey = extractQualityBadge(c.qualityLabel, "HD");
       perResCount[resKey] = (perResCount[resKey] || 0) + 1;
-      if (perResCount[resKey] > 2 && candidates.length > 4) continue;
+      if (perResCount[resKey] > 3 && candidates.length > 6) continue;
       selected.push(c);
     }
     if (!selected.length) {
-      for (let i = 0; i < Math.min(4, candidates.length); i++) selected.push(candidates[i]);
+      for (let i = 0; i < Math.min(6, candidates.length); i++) selected.push(candidates[i]);
     }
 
     const resolveTasks = selected.map(async function (cand) {

@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -28,7 +28,8 @@
       "name": "4KHDHub",
       "url": "providers/4khdhub.js",
       "nsfw": false,
-      "posterStyle": "portrait"
+      "posterStyle": "portrait",
+      "version": "1.0.2"
     },
     {
       "id": "bingr",
@@ -72,7 +73,9 @@
       "name": "AnimeSalt",
       "url": "providers/animesalt.js",
       "nsfw": false,
-      "posterStyle": "portrait"
+      "posterStyle": "portrait",
+      "version": "2.0.0",
+      "iconUrl": "https://animesalt.in/media/favicon.png"
     },
     {
       "id": "anidream",
