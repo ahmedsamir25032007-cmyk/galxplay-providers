@@ -1,0 +1,221 @@
+name: Deep Provider Health Monitor & Alerts
+
+on:
+  schedule:
+    # Runs 15 minutes after check-urls.yml (0 */12 * * *) so auto-domain fixes land first
+    - cron: "15 */12 * * *"
+  workflow_dispatch:
+    inputs:
+      sfw_only:
+        description: "Check SFW providers only (false = all SFW + NSFW)"
+        required: false
+        default: false
+        type: boolean
+      test_telegram:
+        description: "Send a test Telegram message even when all providers are OK"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run deep live health check
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.sfw_only }}" = "true" ]; then
+            node scripts/health-check.js --sfw-only --concurrency=5 --json=health-report.json
+          else
+            node scripts/health-check.js --concurrency=5 --json=health-report.json
+          fi
+
+      - name: Publish GitHub Actions Step Summary
+        run: |
+          node - << 'NODE'
+          const fs = require("fs");
+          const rep = JSON.parse(fs.readFileSync("health-report.json", "utf8"));
+          const lines = [
+            `# GalxPlay Provider Health Report (v${rep.repoVersion})`,
+            `**Checked At:** ${rep.checkedAt}`,
+            `**Summary:** ✅ OK: **${rep.summary.ok}** | ❌ DEAD: **${rep.summary.dead}** | ⚠️ KNOWN: **${rep.summary.known}** | Total: **${rep.summary.total}**`,
+            "",
+            "| Status | Provider | Tier | Type | Latency | Details |",
+            "|---|---|---|---|---:|---|"
+          ];
+          for (const r of rep.results) {
+            const badge = r.status === "OK" ? "✅ OK" : (r.status === "KNOWN" ? "⚠️ KNOWN" : "❌ DEAD");
+            const safeDetail = String(r.detail || "").replace(/\|/g, "\\|");
+            lines.push(`| ${badge} | \`${r.id}\` (${r.name}) | ${r.tier} | ${r.category} | ${r.ms}ms | ${safeDetail} |`);
+          }
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          NODE
+
+      - name: Create, update, or auto-close Death Alert Issue (triggers GitHub Email)
+        id: issue_step
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const rep = JSON.parse(fs.readFileSync("health-report.json", "utf8"));
+            const { owner, repo } = context.repo;
+            const alertTitle = "🚨 GalxPlay Provider Death Alert";
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+
+            const openIssues = await github.rest.issues.listForRepo({
+              owner,
+              repo,
+              state: "open",
+              per_page: 50
+            });
+            const existing = openIssues.data.find((i) => i.title === alertTitle && !i.pull_request);
+
+            if (rep.summary.dead > 0) {
+              const deadRows = rep.dead.map((d) =>
+                `| ❌ | \`${d.id}\` (${d.name}) | ${d.tier} | ${d.category} | ${String(d.detail).replace(/\|/g, "\\|")} |`
+              );
+              const knownNote = rep.known.length
+                ? `\n### ⚠️ Known Upstream Issues (not triggering alerts)\n` +
+                  rep.known.map((k) => `- \`${k.id}\`: ${k.detail}`).join("\n") + "\n"
+                : "";
+
+              const body = [
+                `## 🚨 ${rep.summary.dead} Provider(s) Failed Deep Health Check`,
+                `- **Checked At:** ${rep.checkedAt}`,
+                `- **Summary:** ✅ OK: **${rep.summary.ok}** | ❌ DEAD: **${rep.summary.dead}** | ⚠️ KNOWN: **${rep.summary.known}**`,
+                `- **Workflow Run:** [View Full Logs](${runUrl})`,
+                "",
+                "| Status | Provider | Tier | Type | Reason |",
+                "|---|---|---|---|---|",
+                ...deadRows,
+                knownNote,
+                "_Note: This issue will automatically close once all dead providers recover._"
+              ].join("\n");
+
+              let issueUrl = "";
+              if (existing) {
+                await github.rest.issues.update({ owner, repo, issue_number: existing.number, body });
+                // Post a concise comment so GitHub sends a fresh email notification on ongoing outages
+                const deadIds = rep.dead.map((d) => `\`${d.id}\``).join(", ");
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: existing.number,
+                  body: `🔄 **Latest Check (${rep.checkedAt}):** Still ${rep.summary.dead} dead provider(s): ${deadIds}\n[View Run Logs](${runUrl})`
+                });
+                issueUrl = existing.html_url;
+              } else {
+                const created = await github.rest.issues.create({
+                  owner,
+                  repo,
+                  title: alertTitle,
+                  body
+                });
+                issueUrl = created.data.html_url;
+              }
+              core.setOutput("issue_url", issueUrl);
+              core.setOutput("recovered", "false");
+            } else {
+              if (existing) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: existing.number,
+                  body: `✅ **Recovered (${rep.checkedAt}):** All monitored providers are back online! (OK: ${rep.summary.ok}, Known: ${rep.summary.known})\n[View Run Logs](${runUrl})`
+                });
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: existing.number,
+                  state: "closed"
+                });
+                core.setOutput("issue_url", existing.html_url);
+                core.setOutput("recovered", "true");
+              } else {
+                core.setOutput("recovered", "false");
+              }
+            }
+
+      - name: Send Telegram Death / Recovery Alert (if secrets configured)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ISSUE_URL: ${{ steps.issue_step.outputs.issue_url }}
+          RECOVERED: ${{ steps.issue_step.outputs.recovered }}
+          TEST_TELEGRAM: ${{ inputs.test_telegram }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node - << 'NODE'
+          const fs = require("fs");
+          const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
+          const chatId = (process.env.TELEGRAM_CHAT_ID || "").trim();
+          if (!token || !chatId) {
+            console.log("Telegram secrets not configured — skipping Telegram alert.");
+            process.exit(0);
+          }
+
+          const rep = JSON.parse(fs.readFileSync("health-report.json", "utf8"));
+          const recovered = process.env.RECOVERED === "true";
+          const testTg = process.env.TEST_TELEGRAM === "true";
+          if (rep.summary.dead === 0 && !recovered && !testTg) {
+            console.log("All providers healthy — no Telegram alert needed.");
+            process.exit(0);
+          }
+
+          let text = "";
+          if (rep.summary.dead > 0) {
+            const items = rep.dead.slice(0, 20).map((d) =>
+              `• ${d.name} (${d.id}) [${d.tier}/${d.category}]: ${d.detail}`
+            );
+            if (rep.dead.length > 20) items.push(`...and ${rep.dead.length - 20} more.`);
+            text = [
+              `🚨 GalxPlay Provider Death Alert`,
+              `✅ OK: ${rep.summary.ok} | ❌ DEAD: ${rep.summary.dead} | ⚠️ KNOWN: ${rep.summary.known}`,
+              "",
+              ...items,
+              "",
+              process.env.ISSUE_URL ? `Issue: ${process.env.ISSUE_URL}` : "",
+              `Logs: ${process.env.RUN_URL}`
+            ].filter(Boolean).join("\n");
+          } else if (recovered) {
+            text = [
+              `✅ GalxPlay Providers Recovered!`,
+              `All monitored providers are back online (OK: ${rep.summary.ok}, Known: ${rep.summary.known}).`,
+              `Logs: ${process.env.RUN_URL}`
+            ].join("\n");
+          } else if (testTg) {
+            text = [
+              `✅ GalxPlay Health Monitor — Telegram Alert Active!`,
+              `✅ OK: ${rep.summary.ok} | ❌ DEAD: ${rep.summary.dead} | ⚠️ KNOWN: ${rep.summary.known} (Total: ${rep.summary.total})`,
+              `Logs: ${process.env.RUN_URL}`
+            ].join("\n");
+          }
+
+          (async () => {
+            const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                chat_id: chatId,
+                text: text.slice(0, 3900),
+                disable_web_page_preview: true
+              })
+            });
+            const body = await res.text();
+            if (!res.ok) {
+              console.error("Telegram API error:", res.status, body);
+              process.exit(1);
+            }
+            console.log("Telegram notification sent successfully.");
+          })();
+          NODE
