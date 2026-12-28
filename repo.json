@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -21,7 +21,8 @@
       "name": "MoviesDrive",
       "url": "providers/moviesdrive.js",
       "nsfw": false,
-      "posterStyle": "portrait"
+      "posterStyle": "portrait",
+      "version": "1.0.2"
     },
     {
       "id": "4khdhub",

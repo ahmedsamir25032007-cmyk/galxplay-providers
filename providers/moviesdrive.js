@@ -479,8 +479,16 @@ async function resolveHubCloud(hcUrl, referer, qualityLabel) {
       ? "HubCloud FSL"
       : (candLabel.replace(/^Download\s*/i, "").replace(/[\[\]]/g, "").trim() || "HubCloud Direct");
 
+    const lowCandUrl = candUrl.toLowerCase();
+    const isWorkersHost = lowCandUrl.indexOf(".workers.dev") !== -1;
+    const isQuotaFreeCdn =
+      lowCandUrl.indexOf("r2.cloudflarestorage.com") !== -1 ||
+      lowCandUrl.indexOf(".r2.dev") !== -1 ||
+      (/\bfsl/i.test(candLabel) && !isWorkersHost);
+    const serverBoost = isQuotaFreeCdn ? 300 : (isWorkersHost ? 0 : 120);
+
     results.push({
-      _rank: qualityScore(qualityLabel) + (candUrl.indexOf("r2.cloudflarestorage.com") !== -1 ? 50 : 20),
+      _rank: qualityScore(qualityLabel) + serverBoost,
       url: candUrl,
       quality: qualityLabel + " · " + serverTag,
       isHls: isHls,
