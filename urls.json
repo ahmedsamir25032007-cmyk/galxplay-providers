@@ -236,5 +236,37 @@
     "hostHint": "mangafreak",
     "autoUpdate": false,
     "fallbacks": []
+  },
+  "kingofshojo": {
+    "name": "King of Shojo",
+    "file": "providers/kingofshojo.js",
+    "url": "https://kingofshojo.com",
+    "hostHint": "kingofshojo",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "mangaread": {
+    "name": "MangaRead",
+    "file": "providers/mangaread.js",
+    "url": "https://www.mangaread.org",
+    "hostHint": "mangaread",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "manhuaplus": {
+    "name": "ManhuaPlus",
+    "file": "providers/manhuaplus.js",
+    "url": "https://manhuaplus.org",
+    "hostHint": "manhuaplus",
+    "autoUpdate": false,
+    "fallbacks": []
+  },
+  "mangadot": {
+    "name": "MangaDot",
+    "file": "providers/mangadot.js",
+    "url": "https://mangadot.net",
+    "hostHint": "mangadot",
+    "autoUpdate": false,
+    "fallbacks": []
   }
 }
