@@ -363,18 +363,34 @@ function extractPostParagraphs(html) {
   return scope.match(/<p\b[^>]*>[\s\S]*?<\/p>/gi) || [];
 }
 
-function pickHubCloudLinkFromP(pHtml) {
+function pickRareLinksFromP(pHtml) {
   const re = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let m;
-  let fallback = "";
+  let multiUrl = "";
+  let hcUrl = "";
+  let fallbackUrl = "";
   while ((m = re.exec(pHtml)) !== null) {
     const href = decodeHtml(m[1]).trim();
     const label = stripTags(m[2]);
     if (!isSupportedDownloadHref(href)) continue;
-    if (/hubcloud/i.test(label)) return href;
-    if (!fallback && /dl\s*beta|watch\s*now|gdflix/i.test(label)) fallback = href;
+    if (!multiUrl && /watch\s*mult|multi\s*quality|stream\s*beta/i.test(label)) {
+      multiUrl = href;
+    } else if (!hcUrl && /hubcloud/i.test(label)) {
+      hcUrl = href;
+    } else if (!fallbackUrl && /dl\s*beta|watch\s*now|gdflix/i.test(label)) {
+      fallbackUrl = href;
+    }
   }
-  return fallback;
+  const out = [];
+  if (multiUrl) out.push(multiUrl);
+  if (hcUrl && hcUrl !== multiUrl) out.push(hcUrl);
+  if (!out.length && fallbackUrl) out.push(fallbackUrl);
+  return out;
+}
+
+function pickHubCloudLinkFromP(pHtml) {
+  const list = pickRareLinksFromP(pHtml);
+  return list.length ? list[0] : "";
 }
 
 function parseRarePostContent(html, postUrl, baseUrl) {
@@ -415,8 +431,8 @@ function parseRarePostContent(html, postUrl, baseUrl) {
       if (sm) detectedSeason = toInt(sm[1], 1);
     }
 
-    const hcHref = pickHubCloudLinkFromP(pHtml);
-    if (!hcHref) {
+    const pickedHrefs = pickRareLinksFromP(pHtml);
+    if (!pickedHrefs.length) {
       const epM = text.match(/^Episode\s+0*(\d{1,4})(?:\s*\([^)]*\))?\s*(?:[–\-—:]\s*(.+?))?\s*$/i);
       if (epM) {
         currentEp = { num: toInt(epM[1], 0), name: (epM[2] || "").trim() };
@@ -443,9 +459,12 @@ function parseRarePostContent(html, postUrl, baseUrl) {
     } else if (epName && !epMap[epNum].name) {
       epMap[epNum].name = epName;
     }
-    const exists = epMap[epNum].links.some(function (x) { return x.href === hcHref; });
-    if (!exists) {
-      epMap[epNum].links.push({ lang: lang, href: resolveAbsUrl(postUrl, hcHref) });
+    for (let li = 0; li < pickedHrefs.length; li++) {
+      const absHref = resolveAbsUrl(postUrl, pickedHrefs[li]);
+      const exists = epMap[epNum].links.some(function (x) { return x.href === absHref; });
+      if (!exists) {
+        epMap[epNum].links.push({ lang: lang, href: absHref });
+      }
     }
   }
 
@@ -456,18 +475,49 @@ function parseRarePostContent(html, postUrl, baseUrl) {
     for (let i = 0; i < ps.length; i++) {
       const pHtml = ps[i];
       const text = stripTags(pHtml);
-      const hcHref = pickHubCloudLinkFromP(pHtml);
-      if (!hcHref) continue;
-      const absHref = resolveAbsUrl(postUrl, hcHref);
-      if (seenHref[absHref]) continue;
-      seenHref[absHref] = true;
+      const mHrefs = pickRareLinksFromP(pHtml);
+      if (!mHrefs.length) continue;
       const langM = text.match(/\b(Hindi\s*DUB|Hindi|Bengali|Tamil|Telugu|English|Japanese|Multi[\s-]?Audio|Dual[\s-]?Audio)\b/i);
       const qM = text.match(/\b(480p|720p|1080p|2160p|4K)\b/i);
-      movieLinks.push({
-        lang: normalizeLang(langM ? langM[1] : "Hindi"),
-        qualityHint: qM ? qM[1] : "",
-        href: absHref
-      });
+      for (let mi = 0; mi < mHrefs.length; mi++) {
+        const absHref = resolveAbsUrl(postUrl, mHrefs[mi]);
+        if (seenHref[absHref]) continue;
+        seenHref[absHref] = true;
+        movieLinks.push({
+          lang: normalizeLang(langM ? langM[1] : "Hindi"),
+          qualityHint: qM ? qM[1] : "",
+          href: absHref
+        });
+      }
+    }
+  }
+
+  if (!epOrder.length && !movieLinks.length) {
+    const entryIdx = html.search(/class=["'][^"']*entry-content[^"']*["']/i);
+    const scope = entryIdx >= 0 ? html.slice(entryIdx, entryIdx + 350000) : html;
+    const seenHref = {};
+    const titleLangM = rawTitle.match(/\b(Hindi\s*DUB|Hindi|Bengali|Tamil|Telugu|English|Japanese|Multi[\s-]?Audio|Dual[\s-]?Audio)\b/i);
+    const defaultLang = normalizeLang(titleLangM ? titleLangM[1] : "Hindi");
+    const bucketMulti = [];
+    const bucketHc = [];
+    const bucketOther = [];
+    const aRe = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let am;
+    while ((am = aRe.exec(scope)) !== null) {
+      const rawHref = decodeHtml(am[1]).trim();
+      const label = stripTags(am[2]);
+      if (!isSupportedDownloadHref(rawHref)) continue;
+      const absHref = resolveAbsUrl(postUrl, rawHref);
+      if (seenHref[absHref]) continue;
+      seenHref[absHref] = true;
+      const item = { lang: defaultLang, qualityHint: "", href: absHref };
+      if (/watch\s*mult|multi\s*quality|stream\s*beta/i.test(label)) bucketMulti.push(item);
+      else if (/hubcloud/i.test(label)) bucketHc.push(item);
+      else if (/dl\s*beta|watch\s*now|gdflix/i.test(label)) bucketOther.push(item);
+    }
+    const merged = bucketMulti.concat(bucketHc, bucketOther);
+    for (let mi = 0; mi < merged.length && movieLinks.length < 6; mi++) {
+      movieLinks.push(merged[mi]);
     }
   }
 
@@ -524,6 +574,158 @@ function isPlayableDirectCandidate(url, label) {
     /\.(mkv|mp4|m3u8)(\b|&|$)/i.test(decodedUrl) ||
     /download|fsl|direct|server|10gbps|instant/i.test(lowLbl)
   );
+}
+
+function juicyB64DecodeLatin1(input) {
+  const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let s = String(input || "").replace(/_/g, "+").replace(/-/g, "/").replace(/[^A-Za-z0-9+/]/g, "");
+  while (s.length % 4) s += "=";
+  let out = "";
+  for (let i = 0; i < s.length; i += 4) {
+    const c1 = alpha.indexOf(s.charAt(i));
+    const c2 = alpha.indexOf(s.charAt(i + 1));
+    const c3 = s.charAt(i + 2) === "=" ? -1 : alpha.indexOf(s.charAt(i + 2));
+    const c4 = s.charAt(i + 3) === "=" ? -1 : alpha.indexOf(s.charAt(i + 3));
+    if (c1 < 0 || c2 < 0) break;
+    out += String.fromCharCode((c1 << 2) | (c2 >>> 4));
+    if (c3 >= 0) out += String.fromCharCode(((c2 & 15) << 4) | (c3 >>> 2));
+    if (c4 >= 0) out += String.fromCharCode(((c3 & 3) << 6) | c4);
+  }
+  return out;
+}
+
+function decodeJuicyCodesPayload(raw) {
+  const str = String(raw || "");
+  if (str.length < 10) return "";
+  const payload = str.slice(0, -3);
+  const saltStr = str.slice(-3);
+  let saltDigits = "";
+  for (let i = 0; i < saltStr.length; i++) {
+    saltDigits += String(saltStr.charCodeAt(i) - 100);
+  }
+  const salt = parseInt(saltDigits, 10);
+  if (isNaN(salt)) return "";
+
+  const decoded = juicyB64DecodeLatin1(payload);
+  const symMap = ["`", "%", "-", "+", "*", "$", "!", "_", "^", "="];
+  let digits = "";
+  for (let i = 0; i < decoded.length; i++) {
+    const idx = symMap.indexOf(decoded.charAt(i));
+    if (idx !== -1) digits += String(idx);
+  }
+  const chunks = digits.match(/.{4}/g) || [];
+  let out = "";
+  for (let i = 0; i < chunks.length; i++) {
+    out += String.fromCharCode((parseInt(chunks[i], 10) % 1000) - salt);
+  }
+  return out;
+}
+
+async function resolveRazorShellEmbed(embedUrl, referer, langName, qualityHint) {
+  const res = await fetchHttp(embedUrl, referer || "https://animetoonhindi.com/");
+  if (!res || !res.ok || !res.body) return [];
+  const html = res.body;
+  const finalEmbed = res.url || embedUrl;
+  const originM = finalEmbed.match(/^(https?:\/\/[^\/]+)/i);
+  const embedOrigin = originM ? originM[1] : "https://argon.razorshell.space";
+
+  let decoded = html;
+  const jcM = html.match(/_juicycodes\(([\s\S]*?)\)\s*;?\s*<\/script>/i);
+  if (jcM) {
+    const parts = [];
+    const strRe = /"([^"]*)"|'([^']*)'/g;
+    let sm;
+    while ((sm = strRe.exec(jcM[1])) !== null) {
+      parts.push(sm[1] !== undefined ? sm[1] : sm[2]);
+    }
+    const dec = decodeJuicyCodesPayload(parts.join(""));
+    if (dec) decoded = dec;
+  }
+
+  const unescaped = decoded.replace(/\\\//g, "/");
+  const m3s = unescaped.match(/https?:\/\/[^"'\s<>\\]+\.m3u8(?:\?[^"'\s<>\\]*)?/gi) || [];
+  if (!m3s.length) return [];
+
+  const m3u8Url = m3s[0].trim();
+  const playHeaders = {
+    "User-Agent": DEFAULT_UA,
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cache-Control": "no-cache",
+    Referer: embedOrigin + "/"
+  };
+
+  let maxH = 0;
+  try {
+    const pl = await fetchHttp(m3u8Url, embedOrigin + "/");
+    if (pl && pl.status >= 400) return [];
+    if (pl && pl.body && pl.body.indexOf("#EXTM3U") !== -1) {
+      const rre = /RESOLUTION=\d+x(\d+)/gi;
+      let rm;
+      while ((rm = rre.exec(pl.body)) !== null) {
+        const h = parseInt(rm[1], 10) || 0;
+        if (h > maxH) maxH = h;
+      }
+    }
+  } catch (e) {}
+
+  let qTag = qualityHint || "HLS";
+  if (maxH >= 1080) qTag = "1080p HLS";
+  else if (maxH >= 720) qTag = "720p HLS";
+  else if (maxH >= 480) qTag = "480p HLS";
+  else if (maxH > 0) qTag = maxH + "p HLS";
+
+  const langTag = langName || "Hindi";
+  return [{
+    _rank: 950 - langOrderIndex(langTag) * 20 + (maxH >= 720 ? 30 : 0),
+    url: m3u8Url,
+    quality: langTag + " · " + qTag + " · StreamBeta",
+    isHls: true,
+    headers: playHeaders,
+    audioLanguages: [langTag],
+    subtitles: []
+  }];
+}
+
+async function resolveRareTargetLink(target, postUrl) {
+  const startUrl = target.href;
+  const langName = target.lang;
+  const qualityHint = target.qualityHint || "";
+
+  // Check first hop directly for StreamBeta / MultiQuality -> RazorShell embed
+  if (isZipperUrl(startUrl)) {
+    const hop1 = await fetchHttp(startUrl, postUrl);
+    if (hop1 && hop1.ok && hop1.body) {
+      const f1 = hop1.url || startUrl;
+      const html1 = hop1.body.replace(/\\\//g, "/");
+      const embedM =
+        html1.match(/https?:\/\/[^"'\s<>\\]*razorshell\.space\/embed\/[a-zA-Z0-9_-]+/i) ||
+        html1.match(/<iframe[^>]+src=["'](https?:\/\/[^"']*\/embed\/[a-zA-Z0-9_-]+[^"']*)["']/i);
+      if (embedM) {
+        const embedUrl = decodeHtml(embedM[1] || embedM[0]).trim();
+        const hlsStreams = await resolveRazorShellEmbed(embedUrl, f1, langName, qualityHint);
+        if (hlsStreams.length) return hlsStreams;
+      }
+      // If redirected directly to HubCloud already
+      if (!isZipperUrl(f1)) {
+        return await resolveHubCloud(f1, postUrl, langName, qualityHint);
+      }
+      // Otherwise continue normal zipper hops from hop1
+      const nextM =
+        hop1.body.match(/data-href=["']([^"']+)["']/i) ||
+        hop1.body.match(/<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["'][^"']*?url=([^"'&\s>]+)/i) ||
+        hop1.body.match(/<a[^>]+href=["']([^"']*(?:hubcloud|gamerxyt|codedew|zipper)[^"']*)["']/i) ||
+        hop1.body.match(/(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']/i);
+      if (nextM && nextM[1]) {
+        const nextUrl = resolveAbsUrl(f1, decodeHtml(nextM[1]).trim());
+        const hc = await resolveZipperToHubCloud(nextUrl, f1);
+        if (hc && hc.url) return await resolveHubCloud(hc.url, hc.referer, langName, qualityHint);
+      }
+    }
+    return [];
+  }
+
+  return await resolveHubCloud(startUrl, postUrl, langName, qualityHint);
 }
 
 async function resolveZipperToHubCloud(startUrl, referer) {
@@ -638,7 +840,7 @@ const provider = {
   meta: {
     id: "rareanimes",
     name: "RareAnimes",
-    version: "1.0.2",
+    version: "1.0.3",
     baseUrl: DEFAULT_BASE_URL
   },
 
@@ -880,13 +1082,11 @@ const provider = {
       return langOrderIndex(a.lang) - langOrderIndex(b.lang);
     });
 
-    // Resolve top 4 languages (e.g. Hindi, Bengali, Tamil, Telugu) in parallel
+    // Resolve top 6 targets (WatchMultQuality HLS + HubCloud across top languages) in parallel
     const settled = await Promise.all(
-      targets.slice(0, 4).map(async function (t) {
+      targets.slice(0, 6).map(async function (t) {
         try {
-          const hc = await resolveZipperToHubCloud(t.href, postUrl);
-          if (!hc || !hc.url) return [];
-          return await resolveHubCloud(hc.url, hc.referer, t.lang, t.qualityHint || "");
+          return await resolveRareTargetLink(t, postUrl);
         } catch (e) {
           return [];
         }
