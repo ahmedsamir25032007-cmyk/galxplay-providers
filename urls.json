@@ -268,5 +268,13 @@
     "hostHint": "mangadot",
     "autoUpdate": false,
     "fallbacks": []
+  },
+  "bingr": {
+    "name": "Bingr",
+    "file": "providers/bingr.js",
+    "url": "https://bingr.st",
+    "hostHint": "bingr",
+    "autoUpdate": false,
+    "fallbacks": []
   }
 }

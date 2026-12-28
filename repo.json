@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.16.2",
+  "version": "1.17.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -29,6 +29,15 @@
       "url": "providers/4khdhub.js",
       "nsfw": false,
       "posterStyle": "portrait"
+    },
+    {
+      "id": "bingr",
+      "name": "Bingr",
+      "url": "providers/bingr.js",
+      "nsfw": false,
+      "posterStyle": "portrait",
+      "iconUrl": "https://bingr.st/apple-touch-icon.png",
+      "version": "1.0.0"
     },
     {
       "id": "missav",
