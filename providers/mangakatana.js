@@ -47,10 +47,12 @@ function getBaseUrl() {
 function decodeHtml(str) {
   return String(str || "")
     .replace(/&amp;/g, "&")
+    .replace(/&#x([0-9a-fA-F]+);/g, function (_, h) { return String.fromCharCode(parseInt(h, 16)); })
+    .replace(/&#(\d+);/g, function (_, d) { return String.fromCharCode(parseInt(d, 10)); })
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;|&#x27;/g, "'")
+    .replace(/&#0?39;|&#x27;|&apos;/g, "'")
     .replace(/&nbsp;/g, " ");
 }
 
@@ -176,7 +178,8 @@ const provider = {
   meta: {
     id: "mangakatana",
     name: "MangaKatana",
-    version: "1.0.0",
+    version: "1.0.1",
+    iconUrl: "https://www.google.com/s2/favicons?domain=mangakatana.com&sz=128",
     baseUrl: DEFAULT_BASE_URL,
     nsfw: false,
     posterStyle: "portrait",

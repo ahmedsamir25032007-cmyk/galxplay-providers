@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.16.1",
+  "version": "1.16.2",
   "providers": [
     {
       "id": "pvrplay",
@@ -201,7 +201,9 @@
       "url": "providers/mangakatana.js",
       "nsfw": false,
       "posterStyle": "portrait",
-      "contentType": "manga"
+      "contentType": "manga",
+      "version": "1.0.1",
+      "iconUrl": "https://www.google.com/s2/favicons?domain=mangakatana.com&sz=128"
     },
     {
       "id": "atsumaru",
