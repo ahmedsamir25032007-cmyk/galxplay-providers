@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.16.0",
+  "version": "1.16.1",
   "providers": [
     {
       "id": "pvrplay",
@@ -226,7 +226,8 @@
       "nsfw": false,
       "posterStyle": "portrait",
       "contentType": "manga",
-      "iconUrl": "https://i1.wp.com/kingofshojo.com/wp-content/uploads/2024/03/cropped-adawewtyy-192x192.png"
+      "iconUrl": "https://i1.wp.com/kingofshojo.com/wp-content/uploads/2024/03/cropped-adawewtyy-192x192.png",
+      "version": "1.0.1"
     },
     {
       "id": "mangaread",
@@ -235,7 +236,8 @@
       "nsfw": false,
       "posterStyle": "portrait",
       "contentType": "manga",
-      "iconUrl": "https://www.google.com/s2/favicons?domain=mangaread.org&sz=128"
+      "iconUrl": "https://www.google.com/s2/favicons?domain=mangaread.org&sz=128",
+      "version": "1.0.1"
     },
     {
       "id": "manhuaplus",
@@ -244,7 +246,8 @@
       "nsfw": false,
       "posterStyle": "portrait",
       "contentType": "manga",
-      "iconUrl": "https://manhuaplus.org/uploads/images/favicon.png"
+      "iconUrl": "https://manhuaplus.org/uploads/images/favicon.png",
+      "version": "1.0.1"
     },
     {
       "id": "mangadot",
@@ -253,7 +256,8 @@
       "nsfw": false,
       "posterStyle": "portrait",
       "contentType": "manga",
-      "iconUrl": "https://www.google.com/s2/favicons?domain=mangadot.net&sz=128"
+      "iconUrl": "https://www.google.com/s2/favicons?domain=mangadot.net&sz=128",
+      "version": "1.0.1"
     }
   ]
 }

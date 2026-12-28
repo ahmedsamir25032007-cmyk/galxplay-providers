@@ -10,17 +10,21 @@ const DEFAULT_UA =
 
 const MULTI_CATEGORIES = [
   { id: "genre:action", name: "Action" },
+  { id: "genre:fantasy", name: "Fantasy" },
   { id: "genre:adventure", name: "Adventure" },
   { id: "genre:comedy", name: "Comedy" },
   { id: "genre:drama", name: "Drama" },
-  { id: "genre:fantasy", name: "Fantasy" },
-  { id: "genre:harem", name: "Harem" },
-  { id: "genre:historical", name: "Historical" },
+  { id: "genre:romance", name: "Romance" },
   { id: "genre:martial-arts", name: "Martial Arts" },
   { id: "genre:mystery", name: "Mystery" },
-  { id: "genre:romance", name: "Romance" },
+  { id: "genre:supernatural", name: "Supernatural" },
+  { id: "genre:historical", name: "Historical" },
   { id: "genre:sci-fi", name: "Sci-Fi" },
-  { id: "genre:supernatural", name: "Supernatural" }
+  { id: "genre:harem", name: "Harem" },
+  { id: "genre:school-life", name: "School Life" },
+  { id: "genre:horror", name: "Horror" },
+  { id: "genre:psychological", name: "Psychological" },
+  { id: "genre:slice-of-life", name: "Slice of Life" }
 ];
 
 function stripTrailingSlash(url) {
@@ -151,44 +155,52 @@ function parseMangaLinks(html, base) {
 
 function buildMultiCategoryCards(base, posterPool) {
   const pool = (posterPool || []).filter(Boolean);
-  return MULTI_CATEGORIES.map(function (c, i) {
+  return MULTI_CATEGORIES.map(function (c, idx) {
     return {
       id: c.id,
       title: c.name,
-      url: base + "/genres/" + c.id.slice(6) + "/1/",
-      posterUrl: pool.length > 0 ? pool[i % pool.length] : "",
+      url: base + "/galx-category/" + encodeURIComponent(c.id),
+      posterUrl: pool.length ? pool[idx % pool.length] : "",
       type: "SERIES",
-      quality: "GENRE"
+      quality: "SFW"
     };
   });
 }
 
 async function fetchCategoryItems(base, categoryId, page) {
   const p = Math.max(1, Number(page) || 1);
-  if (categoryId === "latest" || categoryId === "views" || categoryId === "rating") {
+  const key = String(categoryId || "latest").trim();
+  try {
+    if (key === "multi_category") {
+      return buildMultiCategoryCards(base, []);
+    }
+    if (key === "latest" || key === "views" || key === "rating") {
+      return parseMangaLinks(
+        await fetchText(base + "/all-manga/" + p + "/?sort=" + encodeURIComponent(key), { Referer: base + "/" }),
+        base
+      );
+    }
+    if (key.indexOf("genre:") === 0) {
+      const slug = key.slice(6).replace(/[^a-z0-9-]/gi, "").toLowerCase();
+      return parseMangaLinks(
+        await fetchText(base + "/genres/" + slug + "/" + p + "/", { Referer: base + "/" }),
+        base
+      );
+    }
     return parseMangaLinks(
-      await fetchText(base + "/all-manga/" + p + "/?sort=" + encodeURIComponent(categoryId), { Referer: base + "/" }),
+      await fetchText(base + "/all-manga/" + p + "/?sort=latest", { Referer: base + "/" }),
       base
     );
+  } catch (e) {
+    return [];
   }
-  if (String(categoryId).indexOf("genre:") === 0) {
-    const slug = String(categoryId).slice(6).replace(/[^a-z0-9-]/gi, "").toLowerCase();
-    return parseMangaLinks(
-      await fetchText(base + "/genres/" + slug + "/" + p + "/", { Referer: base + "/" }),
-      base
-    );
-  }
-  return parseMangaLinks(
-    await fetchText(base + "/all-manga/" + p + "/?sort=latest", { Referer: base + "/" }),
-    base
-  );
 }
 
 const provider = {
   meta: {
     id: "manhuaplus",
     name: "ManhuaPlus",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL,
     iconUrl: DEFAULT_ICON_URL,
     nsfw: false,
@@ -199,17 +211,40 @@ const provider = {
   async getHome(page) {
     const base = getBaseUrl();
     const p = Math.max(1, Number(page) || 1);
-    const categories = [];
-    const latest = await fetchCategoryItems(base, "latest", p);
-    const views = await fetchCategoryItems(base, "views", p);
+    const defs = [
+      { title: "Latest Updates", id: "latest" },
+      { title: "Most Viewed", id: "views" },
+      { title: "Action", id: "genre:action" },
+      { title: "Fantasy", id: "genre:fantasy" },
+      { title: "Martial Arts", id: "genre:martial-arts" },
+      { title: "Adventure", id: "genre:adventure" },
+      { title: "Romance", id: "genre:romance" }
+    ];
 
-    if (latest.length > 0) categories.push({ title: "Latest Updates", id: "latest", items: latest });
-    if (views.length > 0) categories.push({ title: "Most Viewed", id: "views", items: views });
-    if (p === 1) {
-      const posters = latest.concat(views).map(function (it) { return it.posterUrl; }).filter(Boolean);
-      categories.push({ title: "Browse Genres", id: "genres", items: buildMultiCategoryCards(base, posters) });
+    const batches = await Promise.all(
+      defs.map(function (d) { return fetchCategoryItems(base, d.id, p); })
+    );
+
+    const sections = [];
+    const posterPool = [];
+    for (let i = 0; i < defs.length; i++) {
+      const list = batches[i];
+      if (list && list.length) {
+        sections.push({ title: defs[i].title, categoryId: defs[i].id, items: list });
+        for (let j = 0; j < Math.min(4, list.length); j++) {
+          if (list[j].posterUrl && posterPool.indexOf(list[j].posterUrl) === -1) {
+            posterPool.push(list[j].posterUrl);
+          }
+        }
+      }
     }
-    return { categories: categories };
+
+    sections.push({
+      title: "Multi-Category",
+      categoryId: "multi_category",
+      items: buildMultiCategoryCards(base, posterPool)
+    });
+    return { sections: sections };
   },
 
   async getCategory(categoryId, page) {
@@ -332,7 +367,6 @@ const provider = {
     } catch (e) {}
     innerHtml = String(innerHtml || "").replace(/\\\//g, "/");
 
-    // Extract indexed items so out-of-order AJAX responses sort cleanly 1..N
     const entries = [];
     const seen = {};
     const divRe = /<div[^>]*data-index="(\d+)"[^>]*>([\s\S]*?)<\/div>/gi;

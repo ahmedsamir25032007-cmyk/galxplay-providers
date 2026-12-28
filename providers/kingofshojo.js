@@ -10,18 +10,22 @@ const DEFAULT_UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
 const MULTI_CATEGORIES = [
-  { id: "genre:romance", name: "Romance" },
+  { id: "genre:action", name: "Action" },
   { id: "genre:fantasy", name: "Fantasy" },
+  { id: "genre:romance", name: "Romance" },
   { id: "genre:drama", name: "Drama" },
   { id: "genre:comedy", name: "Comedy" },
-  { id: "genre:action", name: "Action" },
   { id: "genre:shoujo", name: "Shoujo" },
   { id: "genre:historical", name: "Historical" },
   { id: "genre:manhwa-hot", name: "Manhwa Hot" },
+  { id: "genre:adventure", name: "Adventure" },
   { id: "genre:mystery", name: "Mystery" },
   { id: "genre:supernatural", name: "Supernatural" },
   { id: "genre:school-life", name: "School Life" },
-  { id: "genre:slice-of-life", name: "Slice of Life" }
+  { id: "genre:slice-of-life", name: "Slice of Life" },
+  { id: "genre:psychological", name: "Psychological" },
+  { id: "genre:isekai", name: "Isekai" },
+  { id: "genre:martial-arts", name: "Martial Arts" }
 ];
 
 function stripTrailingSlash(url) {
@@ -153,48 +157,53 @@ function parseBsxCards(html, base) {
 }
 
 function buildMultiCategoryCards(base, posterPool) {
-  const cards = [];
-  const pool = (posterPool || []).filter(function (u) { return Boolean(u); });
-  for (let i = 0; i < MULTI_CATEGORIES.length; i++) {
-    const c = MULTI_CATEGORIES[i];
-    cards.push({
+  const pool = (posterPool || []).filter(Boolean);
+  return MULTI_CATEGORIES.map(function (c, idx) {
+    return {
       id: c.id,
       title: c.name,
-      url: base + "/genres/" + c.id.replace("genre:", "") + "/",
-      posterUrl: pool.length > 0 ? pool[i % pool.length] : "",
+      url: base + "/galx-category/" + encodeURIComponent(c.id),
+      posterUrl: pool.length ? pool[idx % pool.length] : "",
       type: "SERIES",
-      quality: "GENRE"
-    });
-  }
-  return cards;
+      quality: "SFW"
+    };
+  });
 }
 
 async function fetchCategoryItems(base, categoryId, page) {
   const p = Math.max(1, Number(page) || 1);
-  if (categoryId === "popular") {
+  const key = String(categoryId || "popular").trim();
+  try {
+    if (key === "multi_category") {
+      return buildMultiCategoryCards(base, []);
+    }
+    if (key === "popular") {
+      return parseBsxCards(await fetchHtml(base + "/manga/?page=" + p + "&order=popular", base + "/"), base);
+    }
+    if (key === "latest" || key === "update") {
+      return parseBsxCards(await fetchHtml(base + "/manga/?page=" + p + "&order=update", base + "/"), base);
+    }
+    if (key === "new") {
+      return parseBsxCards(await fetchHtml(base + "/manga/?page=" + p + "&order=latest", base + "/"), base);
+    }
+    if (key.indexOf("genre:") === 0) {
+      const slug = key.slice(6).replace(/[^a-z0-9-]/gi, "").toLowerCase();
+      const gUrl = p <= 1
+        ? base + "/genres/" + slug + "/"
+        : base + "/genres/" + slug + "/page/" + p + "/";
+      return parseBsxCards(await fetchHtml(gUrl, base + "/"), base);
+    }
     return parseBsxCards(await fetchHtml(base + "/manga/?page=" + p + "&order=popular", base + "/"), base);
+  } catch (e) {
+    return [];
   }
-  if (categoryId === "latest" || categoryId === "update") {
-    return parseBsxCards(await fetchHtml(base + "/manga/?page=" + p + "&order=update", base + "/"), base);
-  }
-  if (categoryId === "new") {
-    return parseBsxCards(await fetchHtml(base + "/manga/?page=" + p + "&order=latest", base + "/"), base);
-  }
-  if (String(categoryId).indexOf("genre:") === 0) {
-    const slug = String(categoryId).slice(6).replace(/[^a-z0-9-]/gi, "").toLowerCase();
-    const gUrl = p <= 1
-      ? base + "/genres/" + slug + "/"
-      : base + "/genres/" + slug + "/page/" + p + "/";
-    return parseBsxCards(await fetchHtml(gUrl, base + "/"), base);
-  }
-  return parseBsxCards(await fetchHtml(base + "/manga/?page=" + p + "&order=popular", base + "/"), base);
 }
 
 const provider = {
   meta: {
     id: "kingofshojo",
     name: "King of Shojo",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL,
     iconUrl: DEFAULT_ICON_URL,
     nsfw: false,
@@ -205,29 +214,40 @@ const provider = {
   async getHome(page) {
     const base = getBaseUrl();
     const p = Math.max(1, Number(page) || 1);
-    const categories = [];
-    const popular = await fetchCategoryItems(base, "popular", p);
-    const latest = await fetchCategoryItems(base, "update", p);
+    const defs = [
+      { title: "Popular Today", id: "popular" },
+      { title: "Latest Updates", id: "update" },
+      { title: "Newly Added", id: "new" },
+      { title: "Romance", id: "genre:romance" },
+      { title: "Fantasy", id: "genre:fantasy" },
+      { title: "Action", id: "genre:action" },
+      { title: "Drama", id: "genre:drama" }
+    ];
 
-    if (popular.length > 0) {
-      categories.push({ title: "Popular Today", id: "popular", items: popular });
-    }
-    if (latest.length > 0) {
-      categories.push({ title: "Latest Updates", id: "update", items: latest });
-    }
-    if (p === 1) {
-      const added = await fetchCategoryItems(base, "new", 1);
-      if (added.length > 0) {
-        categories.push({ title: "Newly Added", id: "new", items: added });
+    const batches = await Promise.all(
+      defs.map(function (d) { return fetchCategoryItems(base, d.id, p); })
+    );
+
+    const sections = [];
+    const posterPool = [];
+    for (let i = 0; i < defs.length; i++) {
+      const list = batches[i];
+      if (list && list.length) {
+        sections.push({ title: defs[i].title, categoryId: defs[i].id, items: list });
+        for (let j = 0; j < Math.min(4, list.length); j++) {
+          if (list[j].posterUrl && posterPool.indexOf(list[j].posterUrl) === -1) {
+            posterPool.push(list[j].posterUrl);
+          }
+        }
       }
-      const posters = popular.concat(latest).map(function (it) { return it.posterUrl; }).filter(Boolean);
-      categories.push({
-        title: "Browse Genres",
-        id: "genres",
-        items: buildMultiCategoryCards(base, posters)
-      });
     }
-    return { categories: categories };
+
+    sections.push({
+      title: "Multi-Category",
+      categoryId: "multi_category",
+      items: buildMultiCategoryCards(base, posterPool)
+    });
+    return { sections: sections };
   },
 
   async getCategory(categoryId, page) {

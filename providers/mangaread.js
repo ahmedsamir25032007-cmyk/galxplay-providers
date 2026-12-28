@@ -11,24 +11,24 @@ const DEFAULT_UA =
 
 const MULTI_CATEGORIES = [
   { id: "genre:action", name: "Action" },
+  { id: "genre:fantasy", name: "Fantasy" },
   { id: "genre:adventure", name: "Adventure" },
   { id: "genre:comedy", name: "Comedy" },
   { id: "genre:drama", name: "Drama" },
-  { id: "genre:fantasy", name: "Fantasy" },
-  { id: "genre:historical", name: "Historical" },
-  { id: "genre:horror", name: "Horror" },
+  { id: "genre:romance", name: "Romance" },
   { id: "genre:martial-arts", name: "Martial Arts" },
   { id: "genre:mystery", name: "Mystery" },
-  { id: "genre:psychological", name: "Psychological" },
-  { id: "genre:romance", name: "Romance" },
+  { id: "genre:supernatural", name: "Supernatural" },
   { id: "genre:school-life", name: "School Life" },
+  { id: "genre:psychological", name: "Psychological" },
   { id: "genre:sci-fi", name: "Sci-Fi" },
+  { id: "genre:slice-of-life", name: "Slice of Life" },
+  { id: "genre:historical", name: "Historical" },
+  { id: "genre:horror", name: "Horror" },
   { id: "genre:seinen", name: "Seinen" },
   { id: "genre:shoujo", name: "Shoujo" },
   { id: "genre:shounen", name: "Shounen" },
-  { id: "genre:slice-of-life", name: "Slice of Life" },
   { id: "genre:sports", name: "Sports" },
-  { id: "genre:supernatural", name: "Supernatural" },
   { id: "genre:manhwa", name: "Manhwa" },
   { id: "genre:manhua", name: "Manhua" },
   { id: "genre:manga", name: "Manga" }
@@ -220,39 +220,47 @@ function parseSearchCards(html, base) {
 
 function buildMultiCategoryCards(base, posterPool) {
   const pool = (posterPool || []).filter(Boolean);
-  return MULTI_CATEGORIES.map(function (c, i) {
+  return MULTI_CATEGORIES.map(function (c, idx) {
     return {
       id: c.id,
       title: c.name,
-      url: base + "/genres/" + c.id.slice(6) + "/",
-      posterUrl: pool.length > 0 ? pool[i % pool.length] : "",
+      url: base + "/galx-category/" + encodeURIComponent(c.id),
+      posterUrl: pool.length ? pool[idx % pool.length] : "",
       type: "SERIES",
-      quality: "GENRE"
+      quality: "SFW"
     };
   });
 }
 
 async function fetchCategoryItems(base, categoryId, page) {
   const p = Math.max(1, Number(page) || 1);
-  if (categoryId === "latest" || categoryId === "views" || categoryId === "trending" || categoryId === "rating" || categoryId === "new-manga") {
-    const url = base + "/manga/page/" + p + "/?m_orderby=" + encodeURIComponent(categoryId);
-    return parseGridCards(await fetchHtml(url, base + "/"), base);
+  const key = String(categoryId || "latest").trim();
+  try {
+    if (key === "multi_category") {
+      return buildMultiCategoryCards(base, []);
+    }
+    if (key === "latest" || key === "views" || key === "trending" || key === "rating" || key === "new-manga") {
+      const url = base + "/manga/page/" + p + "/?m_orderby=" + encodeURIComponent(key);
+      return parseGridCards(await fetchHtml(url, base + "/"), base);
+    }
+    if (key.indexOf("genre:") === 0) {
+      const slug = key.slice(6).replace(/[^a-z0-9-]/gi, "").toLowerCase();
+      const url = p <= 1
+        ? base + "/genres/" + slug + "/"
+        : base + "/genres/" + slug + "/page/" + p + "/";
+      return parseGridCards(await fetchHtml(url, base + "/"), base);
+    }
+    return parseGridCards(await fetchHtml(base + "/manga/page/" + p + "/?m_orderby=latest", base + "/"), base);
+  } catch (e) {
+    return [];
   }
-  if (String(categoryId).indexOf("genre:") === 0) {
-    const slug = String(categoryId).slice(6).replace(/[^a-z0-9-]/gi, "").toLowerCase();
-    const url = p <= 1
-      ? base + "/genres/" + slug + "/"
-      : base + "/genres/" + slug + "/page/" + p + "/";
-    return parseGridCards(await fetchHtml(url, base + "/"), base);
-  }
-  return parseGridCards(await fetchHtml(base + "/manga/page/" + p + "/?m_orderby=latest", base + "/"), base);
 }
 
 const provider = {
   meta: {
     id: "mangaread",
     name: "MangaRead",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL,
     iconUrl: DEFAULT_ICON_URL,
     nsfw: false,
@@ -263,19 +271,40 @@ const provider = {
   async getHome(page) {
     const base = getBaseUrl();
     const p = Math.max(1, Number(page) || 1);
-    const categories = [];
-    const latest = await fetchCategoryItems(base, "latest", p);
-    const views = await fetchCategoryItems(base, "views", p);
+    const defs = [
+      { title: "Latest Updates", id: "latest" },
+      { title: "Most Viewed", id: "views" },
+      { title: "Trending Now", id: "trending" },
+      { title: "Top Rated", id: "rating" },
+      { title: "Action", id: "genre:action" },
+      { title: "Fantasy", id: "genre:fantasy" },
+      { title: "Romance", id: "genre:romance" }
+    ];
 
-    if (latest.length > 0) categories.push({ title: "Latest Updates", id: "latest", items: latest });
-    if (views.length > 0) categories.push({ title: "Most Viewed", id: "views", items: views });
-    if (p === 1) {
-      const trending = await fetchCategoryItems(base, "trending", 1);
-      if (trending.length > 0) categories.push({ title: "Trending", id: "trending", items: trending });
-      const posters = latest.concat(views).map(function (it) { return it.posterUrl; }).filter(Boolean);
-      categories.push({ title: "Browse Genres", id: "genres", items: buildMultiCategoryCards(base, posters) });
+    const batches = await Promise.all(
+      defs.map(function (d) { return fetchCategoryItems(base, d.id, p); })
+    );
+
+    const sections = [];
+    const posterPool = [];
+    for (let i = 0; i < defs.length; i++) {
+      const list = batches[i];
+      if (list && list.length) {
+        sections.push({ title: defs[i].title, categoryId: defs[i].id, items: list });
+        for (let j = 0; j < Math.min(4, list.length); j++) {
+          if (list[j].posterUrl && posterPool.indexOf(list[j].posterUrl) === -1) {
+            posterPool.push(list[j].posterUrl);
+          }
+        }
+      }
     }
-    return { categories: categories };
+
+    sections.push({
+      title: "Multi-Category",
+      categoryId: "multi_category",
+      items: buildMultiCategoryCards(base, posterPool)
+    });
+    return { sections: sections };
   },
 
   async getCategory(categoryId, page) {

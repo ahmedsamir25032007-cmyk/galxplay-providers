@@ -11,22 +11,22 @@ const DEFAULT_UA =
 
 const MULTI_CATEGORIES = [
   { id: "genre:Action", name: "Action" },
+  { id: "genre:Fantasy", name: "Fantasy" },
   { id: "genre:Adventure", name: "Adventure" },
   { id: "genre:Comedy", name: "Comedy" },
   { id: "genre:Drama", name: "Drama" },
-  { id: "genre:Fantasy", name: "Fantasy" },
-  { id: "genre:Horror", name: "Horror" },
-  { id: "genre:Mystery", name: "Mystery" },
-  { id: "genre:Psychological", name: "Psychological" },
   { id: "genre:Romance", name: "Romance" },
+  { id: "genre:Martial Arts", name: "Martial Arts" },
+  { id: "genre:Mystery", name: "Mystery" },
+  { id: "genre:Supernatural", name: "Supernatural" },
+  { id: "genre:School Life", name: "School Life" },
+  { id: "genre:Psychological", name: "Psychological" },
   { id: "genre:Sci-Fi", name: "Sci-Fi" },
   { id: "genre:Slice of Life", name: "Slice of Life" },
+  { id: "genre:Horror", name: "Horror" },
   { id: "genre:Sports", name: "Sports" },
-  { id: "genre:Supernatural", name: "Supernatural" },
   { id: "genre:Thriller", name: "Thriller" },
   { id: "genre:Isekai", name: "Isekai" },
-  { id: "genre:Martial Arts", name: "Martial Arts" },
-  { id: "genre:School Life", name: "School Life" },
   { id: "genre:Seinen", name: "Seinen" },
   { id: "genre:Shoujo", name: "Shoujo" },
   { id: "genre:Shounen", name: "Shounen" }
@@ -123,34 +123,50 @@ function mapItem(m, base) {
 
 function buildMultiCategoryCards(base, posterPool) {
   const pool = (posterPool || []).filter(Boolean);
-  return MULTI_CATEGORIES.map(function (c, i) {
+  return MULTI_CATEGORIES.map(function (c, idx) {
     return {
       id: c.id,
       title: c.name,
-      url: base + "/search?genres=" + encodeURIComponent(c.id.slice(6)),
-      posterUrl: pool.length > 0 ? pool[i % pool.length] : "",
+      url: base + "/galx-category/" + encodeURIComponent(c.id),
+      posterUrl: pool.length ? pool[idx % pool.length] : "",
       type: "SERIES",
-      quality: "GENRE"
+      quality: "SFW"
     };
   });
 }
 
 async function fetchSearchApi(base, params) {
-  const data = await fetchJson(base + "/api/search?" + params);
-  const raw = data && Array.isArray(data.manga_list) ? data.manga_list : [];
-  const items = raw.filter(isSafeMangaObj).map(function (m) { return mapItem(m, base); });
-  const pg = (data && data.pagination) || {};
-  const hasNext = Boolean(
-    pg.current_page && pg.total_pages && Number(pg.current_page) < Number(pg.total_pages)
-  );
-  return { items: items, hasNextPage: hasNext };
+  try {
+    const data = await fetchJson(base + "/api/search?" + params);
+    const raw = data && Array.isArray(data.manga_list) ? data.manga_list : [];
+    const items = raw.filter(isSafeMangaObj).map(function (m) { return mapItem(m, base); });
+    const pg = (data && data.pagination) || {};
+    const hasNext = Boolean(
+      pg.current_page && pg.total_pages && Number(pg.current_page) < Number(pg.total_pages)
+    );
+    return { items: items, hasNextPage: hasNext };
+  } catch (e) {
+    return { items: [], hasNextPage: false };
+  }
+}
+
+async function fetchCategoryItems(base, categoryId, page) {
+  const p = Math.max(1, Number(page) || 1);
+  const key = String(categoryId || "genre:Action").trim();
+  if (key === "multi_category") {
+    return { items: buildMultiCategoryCards(base, []), hasNextPage: false };
+  }
+  if (key.indexOf("genre:") === 0) {
+    return await fetchSearchApi(base, "genres=" + encodeURIComponent(key.slice(6)) + "&page=" + p);
+  }
+  return await fetchSearchApi(base, "page=" + p);
 }
 
 const provider = {
   meta: {
     id: "mangadot",
     name: "MangaDot",
-    version: "1.0.0",
+    version: "1.0.1",
     baseUrl: DEFAULT_BASE_URL,
     iconUrl: DEFAULT_ICON_URL,
     nsfw: false,
@@ -161,30 +177,45 @@ const provider = {
   async getHome(page) {
     const base = getBaseUrl();
     const p = Math.max(1, Number(page) || 1);
-    const categories = [];
+    const defs = [
+      { title: "Action", id: "genre:Action" },
+      { title: "Fantasy", id: "genre:Fantasy" },
+      { title: "Shounen", id: "genre:Shounen" },
+      { title: "Romance", id: "genre:Romance" },
+      { title: "Adventure", id: "genre:Adventure" },
+      { title: "Comedy", id: "genre:Comedy" },
+      { title: "Supernatural", id: "genre:Supernatural" }
+    ];
 
-    const action = await fetchSearchApi(base, "genres=Action&page=" + p);
-    const fantasy = await fetchSearchApi(base, "genres=Fantasy&page=" + p);
-    if (action.items.length > 0) categories.push({ title: "Action Picks", id: "genre:Action", items: action.items });
-    if (fantasy.items.length > 0) categories.push({ title: "Fantasy Worlds", id: "genre:Fantasy", items: fantasy.items });
+    const batches = await Promise.all(
+      defs.map(function (d) { return fetchCategoryItems(base, d.id, p); })
+    );
 
-    if (p === 1) {
-      const shounen = await fetchSearchApi(base, "genres=Shounen&page=1");
-      if (shounen.items.length > 0) categories.push({ title: "Shounen Hits", id: "genre:Shounen", items: shounen.items });
-      const posters = action.items.concat(fantasy.items).map(function (it) { return it.posterUrl; }).filter(Boolean);
-      categories.push({ title: "Browse Genres", id: "genres", items: buildMultiCategoryCards(base, posters) });
+    const sections = [];
+    const posterPool = [];
+    for (let i = 0; i < defs.length; i++) {
+      const list = batches[i] && batches[i].items ? batches[i].items : [];
+      if (list.length) {
+        sections.push({ title: defs[i].title, categoryId: defs[i].id, items: list });
+        for (let j = 0; j < Math.min(4, list.length); j++) {
+          if (list[j].posterUrl && posterPool.indexOf(list[j].posterUrl) === -1) {
+            posterPool.push(list[j].posterUrl);
+          }
+        }
+      }
     }
-    return { categories: categories };
+
+    sections.push({
+      title: "Multi-Category",
+      categoryId: "multi_category",
+      items: buildMultiCategoryCards(base, posterPool)
+    });
+    return { sections: sections };
   },
 
   async getCategory(categoryId, page) {
     const base = getBaseUrl();
-    const p = Math.max(1, Number(page) || 1);
-    if (String(categoryId).indexOf("genre:") === 0) {
-      const genre = String(categoryId).slice(6);
-      return await fetchSearchApi(base, "genres=" + encodeURIComponent(genre) + "&page=" + p);
-    }
-    return await fetchSearchApi(base, "page=" + p);
+    return await fetchCategoryItems(base, String(categoryId || "genre:Action"), page);
   },
 
   async search(query, page) {
@@ -205,7 +236,6 @@ const provider = {
     const m = (apiData && apiData.manga) ? apiData.manga : {};
     const html = await fetchRaw(url, "text/html,application/xhtml+xml,*/*;q=0.8");
 
-    // Extract chapter links, preferring labeled chapter rows over "Start Reading" duplicate
     const chMap = {};
     const order = [];
     const aRe = /<a\b([^>]*href="(\/chapter\/\d+[^"]*)"[^>]*)>([\s\S]*?)<\/a>/gi;
