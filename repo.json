@@ -1,6 +1,6 @@
 {
   "name": "GalxPlay Official Providers",
-  "version": "1.21.1",
+  "version": "1.22.0",
   "providers": [
     {
       "id": "pvrplay",
@@ -92,6 +92,24 @@
       "nsfw": false,
       "posterStyle": "landscape",
       "version": "1.0.3"
+    },
+    {
+      "id": "watchanimeworld",
+      "name": "WatchAnimeWorld",
+      "url": "providers/watchanimeworld.js",
+      "nsfw": false,
+      "posterStyle": "portrait",
+      "version": "1.0.0",
+      "iconUrl": "https://www.google.com/s2/favicons?domain=watchanimeworld.one&sz=128"
+    },
+    {
+      "id": "animesky",
+      "name": "AnimeSky",
+      "url": "providers/animesky.js",
+      "nsfw": false,
+      "posterStyle": "portrait",
+      "version": "1.0.0",
+      "iconUrl": "https://animesky.app/wp-content/uploads/AnimeSkyIcon-193x202.png"
     },
     {
       "id": "hentaimama",

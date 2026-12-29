@@ -276,5 +276,21 @@
     "hostHint": "bingr",
     "autoUpdate": false,
     "fallbacks": []
+  },
+  "watchanimeworld": {
+    "name": "WatchAnimeWorld",
+    "file": "providers/watchanimeworld.js",
+    "url": "https://watchanimeworld.one",
+    "hostHint": "watchanimeworld",
+    "autoUpdate": true,
+    "fallbacks": []
+  },
+  "animesky": {
+    "name": "AnimeSky",
+    "file": "providers/animesky.js",
+    "url": "https://animesky.app",
+    "hostHint": "animesky",
+    "autoUpdate": true,
+    "fallbacks": []
   }
 }
