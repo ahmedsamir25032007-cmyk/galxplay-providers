@@ -2,7 +2,7 @@ name: Check & Auto-Update Provider Domains
 
 on:
   schedule:
-    - cron: "0 */12 * * *"
+    - cron: "33 2,14 * * *"
   workflow_dispatch:
     inputs:
       auto_apply:

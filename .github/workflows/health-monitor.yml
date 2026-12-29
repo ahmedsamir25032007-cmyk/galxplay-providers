@@ -2,8 +2,8 @@ name: Deep Provider Health Monitor & Alerts
 
 on:
   schedule:
-    # Runs 15 minutes after check-urls.yml (0 */12 * * *) so auto-domain fixes land first
-    - cron: "15 */12 * * *"
+    # Off-peak schedule: 8:17 AM & 8:17 PM IST (14 mins after check-urls.yml)
+    - cron: "47 2,14 * * *"
   workflow_dispatch:
     inputs:
       sfw_only:
@@ -35,9 +35,9 @@ jobs:
       - name: Run deep live health check
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.sfw_only }}" = "true" ]; then
-            node scripts/health-check.js --sfw-only --concurrency=5 --json=health-report.json
+            node scripts/health-check.js --sfw-only --ci --concurrency=5 --json=health-report.json
           else
-            node scripts/health-check.js --concurrency=5 --json=health-report.json
+            node scripts/health-check.js --ci --concurrency=5 --json=health-report.json
           fi
 
       - name: Publish GitHub Actions Step Summary
@@ -45,16 +45,24 @@ jobs:
           node - << 'NODE'
           const fs = require("fs");
           const rep = JSON.parse(fs.readFileSync("health-report.json", "utf8"));
+          const ciBlockedCount = rep.summary.ciBlocked || 0;
           const lines = [
             `# GalxPlay Provider Health Report (v${rep.repoVersion})`,
             `**Checked At:** ${rep.checkedAt}`,
-            `**Summary:** ✅ OK: **${rep.summary.ok}** | ❌ DEAD: **${rep.summary.dead}** | ⚠️ KNOWN: **${rep.summary.known}** | Total: **${rep.summary.total}**`,
+            `**Summary:** ✅ OK: **${rep.summary.ok}** | ❌ DEAD: **${rep.summary.dead}** | ☁️ CI-BLOCKED: **${ciBlockedCount}** | ⚠️ KNOWN: **${rep.summary.known}** | Total: **${rep.summary.total}**`,
             "",
             "| Status | Provider | Tier | Type | Latency | Details |",
             "|---|---|---|---|---:|---|"
           ];
           for (const r of rep.results) {
-            const badge = r.status === "OK" ? "✅ OK" : (r.status === "KNOWN" ? "⚠️ KNOWN" : "❌ DEAD");
+            const badge =
+              r.status === "OK"
+                ? "✅ OK"
+                : r.status === "KNOWN"
+                  ? "⚠️ KNOWN"
+                  : r.status === "CI_BLOCKED"
+                    ? "☁️ CI-BLOCKED"
+                    : "❌ DEAD";
             const safeDetail = String(r.detail || "").replace(/\|/g, "\\|");
             lines.push(`| ${badge} | \`${r.id}\` (${r.name}) | ${r.tier} | ${r.category} | ${r.ms}ms | ${safeDetail} |`);
           }
@@ -71,6 +79,8 @@ jobs:
             const { owner, repo } = context.repo;
             const alertTitle = "🚨 GalxPlay Provider Death Alert";
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const ciBlockedList = Array.isArray(rep.ciBlocked) ? rep.ciBlocked : [];
+            const ciBlockedCount = rep.summary.ciBlocked || ciBlockedList.length;
 
             const openIssues = await github.rest.issues.listForRepo({
               owner,
@@ -84,6 +94,10 @@ jobs:
               const deadRows = rep.dead.map((d) =>
                 `| ❌ | \`${d.id}\` (${d.name}) | ${d.tier} | ${d.category} | ${String(d.detail).replace(/\|/g, "\\|")} |`
               );
+              const ciNote = ciBlockedList.length
+                ? `\n### ☁️ Datacenter IP Blocked in CI (verified OK on mobile)\n` +
+                  ciBlockedList.map((c) => `- \`${c.id}\`: ${c.detail}`).join("\n") + "\n"
+                : "";
               const knownNote = rep.known.length
                 ? `\n### ⚠️ Known Upstream Issues (not triggering alerts)\n` +
                   rep.known.map((k) => `- \`${k.id}\`: ${k.detail}`).join("\n") + "\n"
@@ -92,12 +106,13 @@ jobs:
               const body = [
                 `## 🚨 ${rep.summary.dead} Provider(s) Failed Deep Health Check`,
                 `- **Checked At:** ${rep.checkedAt}`,
-                `- **Summary:** ✅ OK: **${rep.summary.ok}** | ❌ DEAD: **${rep.summary.dead}** | ⚠️ KNOWN: **${rep.summary.known}**`,
+                `- **Summary:** ✅ OK: **${rep.summary.ok}** | ❌ DEAD: **${rep.summary.dead}** | ☁️ CI-BLOCKED: **${ciBlockedCount}** | ⚠️ KNOWN: **${rep.summary.known}**`,
                 `- **Workflow Run:** [View Full Logs](${runUrl})`,
                 "",
                 "| Status | Provider | Tier | Type | Reason |",
                 "|---|---|---|---|---|",
                 ...deadRows,
+                ciNote,
                 knownNote,
                 "_Note: This issue will automatically close once all dead providers recover._"
               ].join("\n");
@@ -105,7 +120,6 @@ jobs:
               let issueUrl = "";
               if (existing) {
                 await github.rest.issues.update({ owner, repo, issue_number: existing.number, body });
-                // Post a concise comment so GitHub sends a fresh email notification on ongoing outages
                 const deadIds = rep.dead.map((d) => `\`${d.id}\``).join(", ");
                 await github.rest.issues.createComment({
                   owner,
@@ -131,7 +145,7 @@ jobs:
                   owner,
                   repo,
                   issue_number: existing.number,
-                  body: `✅ **Recovered (${rep.checkedAt}):** All monitored providers are back online! (OK: ${rep.summary.ok}, Known: ${rep.summary.known})\n[View Run Logs](${runUrl})`
+                  body: `✅ **Recovered (${rep.checkedAt}):** All monitored providers are healthy! (OK: ${rep.summary.ok}, CI-Blocked: ${ciBlockedCount}, Known: ${rep.summary.known})\n[View Run Logs](${runUrl})`
                 });
                 await github.rest.issues.update({
                   owner,
@@ -146,13 +160,12 @@ jobs:
               }
             }
 
-      - name: Send Telegram Death / Recovery Alert (if secrets configured)
+      - name: Send Telegram Health Report & Alerts (if secrets configured)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           ISSUE_URL: ${{ steps.issue_step.outputs.issue_url }}
           RECOVERED: ${{ steps.issue_step.outputs.recovered }}
-          TEST_TELEGRAM: ${{ inputs.test_telegram }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           node - << 'NODE'
@@ -160,17 +173,19 @@ jobs:
           const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
           const chatId = (process.env.TELEGRAM_CHAT_ID || "").trim();
           if (!token || !chatId) {
-            console.log("Telegram secrets not configured — skipping Telegram alert.");
+            console.log("Telegram secrets not configured — skipping Telegram notification.");
             process.exit(0);
           }
 
           const rep = JSON.parse(fs.readFileSync("health-report.json", "utf8"));
           const recovered = process.env.RECOVERED === "true";
-          const testTg = process.env.TEST_TELEGRAM === "true";
-          if (rep.summary.dead === 0 && !recovered && !testTg) {
-            console.log("All providers healthy — no Telegram alert needed.");
-            process.exit(0);
-          }
+          const ciBlockedCount = rep.summary.ciBlocked || 0;
+          const istTime = new Date(rep.checkedAt).toLocaleString("en-IN", {
+            timeZone: "Asia/Kolkata",
+            hour12: true
+          });
+
+          const summaryLine = `✅ OK: ${rep.summary.ok} | ❌ DEAD: ${rep.summary.dead} | ☁️ CI-Blocked: ${ciBlockedCount} | ⚠️ KNOWN: ${rep.summary.known} (Total: ${rep.summary.total})`;
 
           let text = "";
           if (rep.summary.dead > 0) {
@@ -180,7 +195,8 @@ jobs:
             if (rep.dead.length > 20) items.push(`...and ${rep.dead.length - 20} more.`);
             text = [
               `🚨 GalxPlay Provider Death Alert`,
-              `✅ OK: ${rep.summary.ok} | ❌ DEAD: ${rep.summary.dead} | ⚠️ KNOWN: ${rep.summary.known}`,
+              `🕒 ${istTime} IST`,
+              summaryLine,
               "",
               ...items,
               "",
@@ -190,13 +206,16 @@ jobs:
           } else if (recovered) {
             text = [
               `✅ GalxPlay Providers Recovered!`,
-              `All monitored providers are back online (OK: ${rep.summary.ok}, Known: ${rep.summary.known}).`,
+              `🕒 ${istTime} IST`,
+              summaryLine,
+              `All monitored providers are healthy again.`,
               `Logs: ${process.env.RUN_URL}`
             ].join("\n");
-          } else if (testTg) {
+          } else {
             text = [
-              `✅ GalxPlay Health Monitor — Telegram Alert Active!`,
-              `✅ OK: ${rep.summary.ok} | ❌ DEAD: ${rep.summary.dead} | ⚠️ KNOWN: ${rep.summary.known} (Total: ${rep.summary.total})`,
+              `✅ GalxPlay Health Report — All OK`,
+              `🕒 ${istTime} IST`,
+              summaryLine,
               `Logs: ${process.env.RUN_URL}`
             ].join("\n");
           }

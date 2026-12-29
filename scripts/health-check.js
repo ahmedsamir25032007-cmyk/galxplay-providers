@@ -18,15 +18,31 @@ const KNOWN_ISSUES = {
   anidream: "Upstream added ECDH P-256 encryption (needs native crypto bridge in GalxPlay)"
 };
 
+// Providers verified OK on mobile/residential networks that block GitHub Actions datacenter (Azure) IPs.
+// Only downgraded to CI_BLOCKED when running in CI (--ci / GITHUB_ACTIONS=true); local phone runs remain strict.
+const CI_IP_BLOCKED_PROVIDERS = new Set([
+  "pvrplay",
+  "movieboxwatch",
+  "bingr",
+  "flamecomics",
+  "weebcentral",
+  "atsumaru",
+  "mangadot"
+]);
+
+let IS_CI_ENV = process.env.GITHUB_ACTIONS === "true";
+
 function parseArgs(argv) {
   const opts = {
     concurrency: 5,
     sfwOnly: false,
     filter: null,
-    jsonOut: ""
+    jsonOut: "",
+    ci: process.env.GITHUB_ACTIONS === "true"
   };
   for (const arg of argv) {
     if (arg === "--sfw-only") opts.sfwOnly = true;
+    else if (arg === "--ci") opts.ci = true;
     else if (arg.startsWith("--concurrency=")) opts.concurrency = Math.max(1, parseInt(arg.split("=")[1], 10) || 5);
     else if (arg.startsWith("--filter=")) {
       opts.filter = new Set(arg.split("=")[1].split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
@@ -250,7 +266,7 @@ async function checkSingleProviderCore(entry) {
 
   // Step 2 + 3: Try up to 2 home items to avoid false positives from a single broken post
   let lastReason = "Unknown playback failure";
-  const sampleItems = items.slice(0, 2);
+  const sampleItems = items.slice(0, 4);
 
   for (const item of sampleItems) {
     let det;
@@ -359,6 +375,9 @@ async function checkProviderWithTimeout(entry) {
   if (result.status === "DEAD" && KNOWN_ISSUES[entry.id]) {
     result.status = "KNOWN";
     result.detail = KNOWN_ISSUES[entry.id];
+  } else if (result.status === "DEAD" && IS_CI_ENV && CI_IP_BLOCKED_PROVIDERS.has(entry.id)) {
+    result.status = "CI_BLOCKED";
+    result.detail = `CI IP blocked (OK on phone): ${result.detail}`;
   }
   return result;
 }
@@ -383,6 +402,7 @@ async function runPool(items, concurrency, worker) {
 
 (async () => {
   const opts = parseArgs(process.argv.slice(2));
+  IS_CI_ENV = Boolean(opts.ci);
   const repo = JSON.parse(fs.readFileSync(REPO_PATH, "utf8"));
   let providers = Array.isArray(repo.providers) ? repo.providers : [];
   if (opts.sfwOnly) providers = providers.filter((p) => !p.nsfw);
@@ -395,16 +415,24 @@ async function runPool(items, concurrency, worker) {
 
   const okList = results.filter((r) => r.status === "OK");
   const deadList = results.filter((r) => r.status === "DEAD");
+  const ciBlockedList = results.filter((r) => r.status === "CI_BLOCKED");
   const knownList = results.filter((r) => r.status === "KNOWN");
 
   for (const r of results) {
-    const icon = r.status === "OK" ? "OK   " : (r.status === "KNOWN" ? "KNOWN" : "DEAD ");
+    const icon =
+      r.status === "OK"
+        ? "OK   "
+        : r.status === "KNOWN"
+          ? "KNOWN"
+          : r.status === "CI_BLOCKED"
+            ? "CI-BK"
+            : "DEAD ";
     console.log(
       `[${icon}] ${r.id.padEnd(15)} | ${r.tier.padEnd(4)} | ${r.category.padEnd(5)} | ${String(r.ms + "ms").padStart(6)} | ${r.detail}`
     );
   }
 
-  console.log(`\nSummary: OK=${okList.length} | DEAD=${deadList.length} | KNOWN=${knownList.length} | TOTAL=${results.length}`);
+  console.log(`\nSummary: OK=${okList.length} | DEAD=${deadList.length} | CI_BLOCKED=${ciBlockedList.length} | KNOWN=${knownList.length} | TOTAL=${results.length}`);
 
   const report = {
     checkedAt: startedAt,
@@ -413,9 +441,11 @@ async function runPool(items, concurrency, worker) {
       total: results.length,
       ok: okList.length,
       dead: deadList.length,
+      ciBlocked: ciBlockedList.length,
       known: knownList.length
     },
     dead: deadList,
+    ciBlocked: ciBlockedList,
     known: knownList,
     results
   };
