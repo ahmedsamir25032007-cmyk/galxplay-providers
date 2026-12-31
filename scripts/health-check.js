@@ -15,7 +15,8 @@ const DEFAULT_UA =
 
 // Known upstream blockers that require native app changes (tracked transparently without triggering death alerts)
 const KNOWN_ISSUES = {
-  anidream: "Upstream added ECDH P-256 encryption (needs native crypto bridge in GalxPlay)"
+  anidream: "Upstream added ECDH P-256 encryption (needs native crypto bridge in GalxPlay)",
+  "4khdhub": "Upstream HubCloud servers mostly return ZIP/401/403 links on new posts (skipped by user)"
 };
 
 // Providers verified OK on mobile/residential networks that block GitHub Actions datacenter (Azure) IPs.
@@ -27,7 +28,16 @@ const CI_IP_BLOCKED_PROVIDERS = new Set([
   "flamecomics",
   "weebcentral",
   "atsumaru",
-  "mangadot"
+  "mangadot",
+  "moviesdrive",
+  "missav",
+  "123av",
+  "watchanimeworld",
+  "animesky",
+  "hentaihaven",
+  "xhamster",
+  "eporner",
+  "imhentai"
 ]);
 
 let IS_CI_ENV = process.env.GITHUB_ACTIONS === "true";

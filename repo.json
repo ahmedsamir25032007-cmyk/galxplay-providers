@@ -75,8 +75,8 @@
       "url": "providers/animesalt.js",
       "nsfw": false,
       "posterStyle": "portrait",
-      "version": "2.0.0",
-      "iconUrl": "https://animesalt.in/media/favicon.png"
+      "version": "2.1.0",
+      "iconUrl": "https://animesalt.pw/wp-content/uploads/cropped-AnimeSalticon.png"
     },
     {
       "id": "anidream",
