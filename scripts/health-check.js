@@ -15,8 +15,7 @@ const DEFAULT_UA =
 
 // Known upstream blockers that require native app changes (tracked transparently without triggering death alerts)
 const KNOWN_ISSUES = {
-  anidream: "Upstream added ECDH P-256 encryption (needs native crypto bridge in GalxPlay)",
-  "4khdhub": "Upstream HubCloud servers mostly return ZIP/401/403 links on new posts (skipped by user)"
+  anidream: "Upstream added ECDH P-256 encryption (needs native crypto bridge in GalxPlay)"
 };
 
 // Providers verified OK on mobile/residential networks that block GitHub Actions datacenter (Azure) IPs.
